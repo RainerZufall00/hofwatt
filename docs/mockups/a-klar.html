@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hofwatt – Variante A „Klar“</title>
+<link rel="stylesheet" href="shared/chart.css">
+<style>
+  :root {
+    --bg: #f5f4ef; --surface: #ffffff; --text: #1d1d1b; --muted: #66645e; --grid: #e7e5de; --axis: #9b988f;
+    --hover: rgba(42,90,160,.05); --sel: rgba(42,90,160,.10); --accent: #2a5aa0; --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px 40px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 20px 0 12px; }
+  .brand h1 { margin: 0; font-size: 28px; letter-spacing: -.01em; }
+  .brand small { color: var(--muted); font-size: 14px; }
+  .live { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { display: flex; align-items: center; gap: 8px; background: var(--surface); border-radius: 999px; padding: 8px 14px; font-size: 15px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .chip b { font-variant-numeric: tabular-nums; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .dot.ein { background: var(--c-voll); } .dot.bez { background: var(--c-bezug); }
+  .live-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; width: 100%; }
+  nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--grid); margin-bottom: 18px; }
+  nav.tabs button { font: inherit; font-weight: 600; background: none; border: 0; padding: 12px 16px; min-height: 48px; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; }
+  nav.tabs button.is-active { color: var(--text); border-bottom-color: var(--accent); }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .seg { display: inline-flex; background: #e9e7e0; border-radius: 12px; padding: 4px; }
+  .seg button { font: inherit; font-weight: 600; border: 0; background: none; padding: 10px 16px; min-height: 44px; border-radius: 9px; cursor: pointer; color: var(--muted); }
+  .seg button.is-active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .pnav { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: flex-end; min-width: 280px; }
+  .pnav button { width: 48px; height: 48px; border-radius: 12px; border: 1px solid var(--grid); background: var(--surface); font-size: 20px; cursor: pointer; color: var(--text); }
+  .pnav button:disabled { opacity: .3; cursor: default; }
+  .pnav span { font-weight: 600; text-align: center; flex: 1; max-width: 360px; }
+  .tiles { display: grid; gap: 12px; grid-template-columns: 2fr 1fr 1fr; grid-template-rows: auto auto; margin-bottom: 12px; }
+  .tile { background: var(--surface); border-radius: var(--radius); padding: 16px 18px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  .tile .lbl { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 15px; }
+  .tile .val { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .tile .val small { font-size: 17px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+  .tile .sub { font-size: 14px; color: var(--muted); }
+  .hero { grid-row: span 2; display: flex; flex-direction: column; justify-content: space-between; }
+  .hero .val { font-size: 56px; line-height: 1.1; }
+  .hero .val small { font-size: 24px; }
+  .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #eef3fa; color: #1d4479; font-size: 14px; font-weight: 600; }
+  .badge.down { background: #fbefe4; color: #8a4510; }
+  .split { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; margin: 14px 0 6px; }
+  .split div { height: 100%; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .sw.voll { background: var(--c-voll); } .sw.ueber { background: var(--c-ueber); } .sw.bezug { background: var(--c-bezug); } .sw.base { background: #8d8a80; }
+  .card { background: var(--surface); border-radius: var(--radius); padding: 18px; box-shadow: 0 1px 2px rgba(0,0,0,.04); margin-bottom: 12px; }
+  .card h2 { font-size: 19px; margin: 0; }
+  .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 14px; color: var(--muted); }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+  .detail { border-top: 1px solid var(--grid); margin-top: 8px; padding-top: 12px; min-height: 64px; }
+  .detail .hint { color: var(--muted); font-size: 15px; }
+  .detail h3 { margin: 0 0 6px; font-size: 16px; }
+  .drow { display: flex; align-items: center; gap: 10px; padding: 3px 0; font-size: 16px; }
+  .drow .v { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .drow .s { color: var(--muted); font-size: 13px; }
+  .gapnote { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  table.meters { width: 100%; border-collapse: collapse; font-size: 16px; }
+  table.meters td { padding: 10px 4px; border-top: 1px solid var(--grid); vertical-align: top; }
+  table.meters td.n { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.meters .raw { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
+  .foot { color: var(--muted); font-size: 13px; text-align: center; margin-top: 18px; }
+  /* Akku */
+  [data-akku] { display: grid; gap: 12px; }
+  [data-akku] > * { background: var(--surface); border-radius: var(--radius); padding: 18px; margin: 0; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  [data-akku] .ak-head { background: none; box-shadow: none; padding: 0 2px; }
+  .ak-title { margin: 0 0 4px; font-size: 24px; }
+  .ak-intro { margin: 0; color: var(--muted); }
+  .ak-sentence { font-size: 19px; line-height: 1.5; border-left: 4px solid var(--accent); }
+  [data-akku] .ak-results { background: none; box-shadow: none; padding: 0; }
+  .ak-res { background: var(--surface); border-radius: var(--radius); padding: 16px 18px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  .ak-h3 { margin: 0; font-size: 19px; }
+  @media (max-width: 760px) {
+    .tiles { grid-template-columns: 1fr 1fr; }
+    .hero { grid-column: 1 / -1; grid-row: auto; }
+    .hero .val { font-size: 44px; }
+    .pnav { min-width: 100%; }
+    .seg { width: 100%; } .seg button { flex: 1; padding: 10px 4px; }
+    header { padding-top: 14px; }
+  }
+  @media (max-width: 380px) { .tile .val { font-size: 24px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><h1>Hofwatt</h1><small data-ago></small></div>
+    <div class="live" aria-label="Aktuelle Leistung">
+      <span class="chip"><span class="dot ein"></span>Einspeisung <b data-live="einspeisung"></b></span>
+      <span class="chip"><span class="dot bez"></span>Netzbezug <b data-live="bezug"></b></span>
+    </div>
+  </header>
+  <nav class="tabs"><button data-view="uebersicht">Übersicht</button><button data-view="akku">Lohnt sich ein Akku?</button></nav>
+
+  <section data-pane="uebersicht">
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Zeitraum">
+        <button data-unit="day">Tag</button><button data-unit="week">Woche</button><button data-unit="month">Monat</button><button data-unit="year">Jahr</button>
+      </div>
+      <div class="pnav"><button data-nav="prev" aria-label="Zurück">◀</button><span data-period-label></span><button data-nav="next" aria-label="Weiter">▶</button></div>
+    </div>
+
+    <div class="tiles">
+      <div class="tile hero">
+        <div>
+          <div class="lbl">Eingespeist gesamt</div>
+          <div class="val" id="t-ein"></div>
+          <div class="split" id="t-split"></div>
+          <div class="sub" id="t-splitlbl"></div>
+        </div>
+        <div><span class="badge" id="t-pct"></span></div>
+      </div>
+      <div class="tile"><div class="lbl"><span class="sw voll"></span>Volleinspeisung</div><div class="val" id="t-voll"></div><div class="sub">Zähler 2</div></div>
+      <div class="tile"><div class="lbl"><span class="sw ueber"></span>Überschuss eingespeist</div><div class="val" id="t-ueber"></div><div class="sub">Zähler 1</div></div>
+      <div class="tile"><div class="lbl"><span class="sw bezug"></span>Aus dem Netz bezogen</div><div class="val" id="t-bezug"></div><div class="sub" id="t-bezugsub"></div></div>
+      <div class="tile"><div class="lbl"><span class="sw base"></span>Grundlast nachts</div><div class="val" id="t-base"></div><div class="sub">Ø Verbrauch 0–4 Uhr</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Verlauf</h2>
+        <div class="legend"><span><i class="sw voll"></i>Volleinspeisung</span><span><i class="sw ueber"></i>Überschuss</span><span><i class="sw bezug"></i>Netzbezug</span></div>
+      </div>
+      <div id="chart"></div>
+      <div class="detail" id="detail"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Zählerstände</h2><span class="legend">mit Faktor ×50 umgerechnet</span></div>
+      <table class="meters" id="meters"></table>
+    </div>
+    <p class="foot">Daten seit <span id="since"></span> · Entwurf A „Klar“ · <a href="index.html">alle Entwürfe</a></p>
+  </section>
+
+  <section data-pane="akku" hidden><div data-akku></div><p class="foot">Entwurf A „Klar“ · <a href="index.html">alle Entwürfe</a></p></section>
+</div>
+<script src="shared/mock.js"></script>
+<script src="shared/akku-ui.js"></script>
+<script src="shared/overview.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const big = kwh => { const e = HW.energy(kwh); return `${e.v}<small>${e.u}</small>`; };
+  function render(st, p, s, select) {
+    const c = s.cur || { einspeisung: 0, voll: 0, ueber: 0, bezug: 0, bezugZ2: 0 };
+    $('t-ein').innerHTML = big(c.einspeisung);
+    $('t-voll').innerHTML = big(c.voll);
+    $('t-ueber').innerHTML = big(c.ueber);
+    $('t-bezug').innerHTML = big(c.bezug);
+    $('t-bezugsub').textContent = c.bezugZ2 > 0.05 ? `Zähler 1 + ${HW.energyStr(c.bezugZ2)} Standby Z2` : 'Zähler 1 + 2';
+    $('t-base').innerHTML = s.baseLoad != null ? `${HW.num(s.baseLoad, 1)}<small>kW</small>` : '–';
+    const tot = c.einspeisung || 1;
+    $('t-split').innerHTML = `<div style="flex:${c.voll / tot};background:var(--c-voll)"></div><div style="flex:${c.ueber / tot};background:var(--c-ueber)"></div>`;
+    $('t-splitlbl').textContent = `${HW.num(c.voll / tot * 100)} % Volleinspeisung · ${HW.num(c.ueber / tot * 100)} % Überschuss`;
+    $('t-pct').textContent = compareText(p, s);
+    $('t-pct').classList.toggle('down', (s.pctEinspeisung ?? 0) < 0);
+
+    HW.renderBars($('chart'), p, { height: window.innerWidth < 600 ? 230 : 280, selected: st.selected, onSelect: select });
+    const b = st.selected != null ? p.buckets[st.selected] : null;
+    $('detail').innerHTML = b && b.totals
+      ? `<h3>${b.label}</h3>` + detailRows(b).map(r => `<div class="drow"><span class="sw ${r.cls}"></span>${r.label}${r.sub ? ` <span class="s">(${r.sub})</span>` : ''}<span class="v">${r.v}</span></div>`).join('') + (b.gap ? '<div class="gapnote">≈ enthält eine Schätzung: Der Lesekopf hatte in diesem Zeitraum kurz keine Verbindung.</div>' : '')
+      : `<span class="hint">Auf einen Balken tippen, um die genauen Werte zu sehen. ≈ markiert Zeiträume mit geschätzten Werten.</span>`;
+
+    const m = metersRows();
+    $('meters').innerHTML = m.rows.map(r => `<tr><td>${r.z}<br><span style="color:var(--muted);font-size:14px">${r.what}</span></td><td class="n">${r.exact}<span class="raw">Display: ${r.raw} × ${m.factor}</span></td></tr>`).join('');
+    $('since').textContent = HW.dateStr(HW.START);
+  }
+  createOverview(render);
+</script>
+</body>
+</html>

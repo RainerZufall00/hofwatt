@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hofwatt Entwürfe</title>
+<style>
+  :root { --bg: #f5f4ef; --surface: #fff; --text: #1d1d1b; --muted: #66645e; --grid: #e7e5de; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 28px 16px 40px; }
+  h1 { margin: 0 0 6px; font-size: 30px; }
+  .lead { color: var(--muted); margin: 0 0 24px; max-width: 680px; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+  a.card { display: flex; flex-direction: column; gap: 8px; background: var(--surface); border-radius: 18px; padding: 20px; color: inherit; text-decoration: none; box-shadow: 0 1px 2px rgba(0,0,0,.05); border: 2px solid transparent; }
+  a.card:hover { border-color: #2a5aa0; }
+  .tag { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #2a5aa0; }
+  a.card h2 { margin: 0; font-size: 22px; }
+  a.card p { margin: 0; color: var(--muted); font-size: 15px; }
+  a.card ul { margin: 4px 0 0; padding-left: 18px; font-size: 15px; }
+  .note { margin-top: 24px; font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Hofwatt – Designentwürfe</h1>
+  <p class="lead">Drei Richtungen für dieselben Inhalte. Alle sind klickbar (Zeitraum wechseln, blättern, Balken antippen, Akku-Regler) und laufen mit realistischen Beispieldaten: 110 kWp, Milchviehbetrieb, Daten seit März 2025. Am besten auch auf dem Handy ansehen.</p>
+  <div class="grid">
+    <a class="card" href="a-klar.html">
+      <span class="tag">Entwurf A</span><h2>Klar</h2>
+      <p>Ruhiges Kachel-Dashboard. Alles Wichtige auf einen Blick, Reiter oben.</p>
+      <ul><li>Große Kachel „Eingespeist gesamt“</li><li>Kennzahlen als Raster</li><li>Klassisch und vertraut</li></ul>
+    </a>
+    <a class="card" href="b-erzaehlt.html">
+      <span class="tag">Entwurf B</span><h2>Einfach erzählt</h2>
+      <p>Große Zahlen und ganze Sätze statt Kacheln. Für alle, die keine Diagramme mögen.</p>
+      <ul><li>„Gerade fließen 29 kW ins Netz“</li><li>Waage Einspeisung ↔ Bezug</li><li>Navigation unten wie eine App</li></ul>
+    </a>
+    <a class="card" href="c-fluss.html">
+      <span class="tag">Entwurf C</span><h2>Energiefluss</h2>
+      <p>Live-Flussbild „wohin fließt der Strom gerade“. Das Diagramm steht im Mittelpunkt.</p>
+      <ul><li>Animierter Energiefluss</li><li>Zweispaltig am Desktop</li><li>Kennzahlen direkt als Legende</li></ul>
+    </a>
+  </div>
+  <p class="note">Die Akku-Seite ist in allen drei Entwürfen inhaltlich gleich und nur anders gestaltet. Mischen ist möglich, z. B. Aufbau aus A mit Flussbild aus C.</p>
+</div>
+</body>
+</html>

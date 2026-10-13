@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hofwatt – Variante C „Energiefluss“</title>
+<link rel="stylesheet" href="shared/chart.css">
+<style>
+  :root {
+    --bg: #eef2f6; --surface: #ffffff; --text: #14212f; --muted: #5d6b7a; --grid: #e2e8ef; --axis: #93a1b0;
+    --hover: rgba(42,90,160,.05); --sel: rgba(42,90,160,.10); --accent: #2a5aa0; --navy: #15304f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .top { background: var(--navy); color: #fff; }
+  .top .in { max-width: 1180px; margin: 0 auto; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
+  .top h1 { margin: 0; font-size: 22px; display: flex; align-items: center; gap: 10px; }
+  .top h1 svg { width: 26px; height: 26px; }
+  .top small { display: block; font-size: 13px; color: #b9c7d8; font-weight: 400; }
+  .viewsw { display: inline-flex; background: rgba(255,255,255,.12); border-radius: 12px; padding: 4px; }
+  .viewsw button { font: inherit; font-weight: 600; font-size: 15px; color: #d5e0ec; background: none; border: 0; border-radius: 9px; padding: 10px 14px; min-height: 44px; cursor: pointer; }
+  .viewsw button.is-active { background: #fff; color: var(--navy); }
+  main { max-width: 1180px; margin: 0 auto; padding: 16px; }
+  .layout { display: grid; gap: 16px; grid-template-columns: 1fr; }
+  @media (min-width: 1000px) { .layout { grid-template-columns: 360px 1fr; align-items: start; } .side { position: sticky; top: 16px; } }
+  @media (max-width: 999px) { .layout > .side { display: contents; } .side > .card:last-child { order: 3; } }
+  .card { background: var(--surface); border-radius: 18px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(20,33,47,.06); }
+  .side { display: grid; gap: 16px; }
+  .card h2 { margin: 0 0 8px; font-size: 17px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .flow svg { width: 100%; height: auto; display: block; }
+  .flow .node { fill: #f3f6fa; stroke: var(--grid); stroke-width: 1.5; }
+  .flow .ntxt { font-size: 13px; fill: var(--muted); }
+  .flow .nval { font-size: 17px; font-weight: 700; fill: var(--text); font-variant-numeric: tabular-nums; }
+  .flow .line { fill: none; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 2 12; animation: flow 1.2s linear infinite; }
+  .flow .line.rev { animation-direction: reverse; }
+  .flow .line.off { stroke: var(--grid) !important; animation: none; stroke-dasharray: none; stroke-width: 3; }
+  .flow .base { fill: none; stroke: var(--grid); stroke-width: 5; stroke-linecap: round; }
+  @keyframes flow { to { stroke-dashoffset: -14; } }
+  @media (prefers-reduced-motion: reduce) { .flow .line { animation: none; stroke-dasharray: none; } }
+  .flow .note { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+  .meters { display: grid; gap: 10px; }
+  .meter { border: 1px solid var(--grid); border-radius: 12px; padding: 10px 12px; }
+  .meter .z { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+  .meter .r { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; padding: 2px 0; }
+  .meter .r b { font-variant-numeric: tabular-nums; }
+  .meter .r small { color: var(--muted); }
+  .pbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .utabs { display: flex; gap: 2px; border-bottom: 2px solid var(--grid); }
+  .utabs button { font: inherit; font-weight: 600; background: none; border: 0; padding: 10px 14px; min-height: 46px; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+  .utabs button.is-active { color: var(--accent); border-bottom-color: var(--accent); }
+  .pnav { display: flex; align-items: center; gap: 6px; }
+  .pnav button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--grid); background: var(--surface); cursor: pointer; font-size: 18px; color: var(--text); }
+  .pnav button:disabled { opacity: .3; cursor: default; }
+  .pnav span { font-weight: 600; min-width: 220px; text-align: center; }
+  .headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 4px; }
+  .headline .lbl { color: var(--muted); font-size: 15px; width: 100%; }
+  .headline .v { font-size: 44px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .headline .v small { font-size: 20px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+  .delta { font-size: 14px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #e8f0fa; color: #1d4479; }
+  .delta.down { background: #fbefe4; color: #8a4510; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  .kpi { border-radius: 12px; background: #f6f8fb; padding: 10px 12px 12px; border-top: 4px solid var(--c); }
+  .kpi .l { font-size: 14px; color: var(--muted); }
+  .kpi .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi .v small { font-size: 14px; color: var(--muted); font-weight: 600; margin-left: 2px; }
+  .kpi .s { font-size: 12px; color: var(--muted); }
+  .detail { margin-top: 10px; min-height: 48px; font-size: 15px; }
+  .detail .hint { color: var(--muted); }
+  .detail .dl { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+  .detail .dl b { font-variant-numeric: tabular-nums; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .foot { color: var(--muted); font-size: 13px; text-align: center; margin: 18px 0 6px; }
+  /* Akku */
+  [data-akku] { display: grid; gap: 16px; grid-template-columns: 1fr; }
+  @media (min-width: 1000px) {
+    [data-akku] { grid-template-columns: 1fr 1fr; }
+    [data-akku] .ak-head, [data-akku] .ak-sentence, [data-akku] .ak-results, [data-akku] .ak-curve-card { grid-column: 1 / -1; }
+  }
+  [data-akku] > * { background: var(--surface); border-radius: 18px; padding: 16px 18px; margin: 0; box-shadow: 0 1px 2px rgba(20,33,47,.06); }
+  .ak-head { background: var(--navy) !important; color: #fff; }
+  .ak-head .ak-intro { color: #c9d6e4; margin: 0; }
+  .ak-title { margin: 0 0 4px; font-size: 26px; }
+  .ak-sentence { font-size: 19px; }
+  [data-akku] .ak-results { grid-template-columns: repeat(4, 1fr); }
+  .ak-res-value { font-size: 28px; font-weight: 800; }
+  .ak-controls { grid-template-columns: 1fr; }
+  .ak-h3 { margin: 0; font-size: 19px; }
+  @media (max-width: 760px) {
+    .kpis { grid-template-columns: 1fr 1fr; }
+    .pbar { flex-direction: column; align-items: stretch; }
+    .utabs button { flex: 1; padding: 10px 4px; }
+    .pnav { justify-content: space-between; }
+    .pnav span { min-width: 0; flex: 1; }
+    .headline .v { font-size: 36px; }
+    [data-akku] .ak-results { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="top"><div class="in">
+  <h1><svg viewBox="0 0 24 24" fill="none" stroke="#ffd36b" stroke-width="2"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Hofwatt<small data-ago></small></span></h1>
+  <div class="viewsw"><button data-view="uebersicht">Übersicht</button><button data-view="akku">Akku-Rechner</button></div>
+</div></div>
+<main>
+  <section data-pane="uebersicht">
+    <div class="layout">
+      <div class="side">
+        <div class="card flow">
+          <h2>Gerade jetzt</h2>
+          <svg viewBox="0 0 320 250" id="flow" role="img" aria-label="Aktueller Energiefluss"></svg>
+          <p class="note">Ohne eigene Messung der Hof-PV zeigen wir nur, was über die Zähler ins Netz und aus dem Netz fließt.</p>
+        </div>
+        <div class="card">
+          <h2>Zählerstände</h2>
+          <div class="meters" id="meters"></div>
+          <p class="note" style="font-size:13px;color:var(--muted);margin:8px 0 0">Mit Faktor ×50 umgerechnet, Display-Wert klein darunter.</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="pbar">
+          <div class="utabs" role="group" aria-label="Zeitraum"><button data-unit="day">Tag</button><button data-unit="week">Woche</button><button data-unit="month">Monat</button><button data-unit="year">Jahr</button></div>
+          <div class="pnav"><button data-nav="prev" aria-label="Zurück">←</button><span data-period-label></span><button data-nav="next" aria-label="Weiter">→</button></div>
+        </div>
+        <div class="headline"><span class="lbl">Eingespeist gesamt</span><span class="v" id="c-ein"></span><span class="delta" id="c-pct"></span></div>
+        <div id="chart"></div>
+        <div class="detail" id="detail"></div>
+        <div class="kpis">
+          <div class="kpi" style="--c:var(--c-voll)"><div class="l">Volleinspeisung</div><div class="v" id="k-voll"></div><div class="s">Zähler 2</div></div>
+          <div class="kpi" style="--c:var(--c-ueber)"><div class="l">Überschuss</div><div class="v" id="k-ueber"></div><div class="s">Zähler 1</div></div>
+          <div class="kpi" style="--c:var(--c-bezug)"><div class="l">Netzbezug</div><div class="v" id="k-bezug"></div><div class="s" id="k-bezugsub"></div></div>
+          <div class="kpi" style="--c:#8d96a0"><div class="l">Grundlast nachts</div><div class="v" id="k-base"></div><div class="s">Ø 0–4 Uhr</div></div>
+        </div>
+      </div>
+    </div>
+    <p class="foot">Daten seit <span id="since"></span> · Entwurf C „Energiefluss“ · <a href="index.html">alle Entwürfe</a></p>
+  </section>
+  <section data-pane="akku" hidden><div data-akku></div><p class="foot">Entwurf C „Energiefluss“ · <a href="index.html">alle Entwürfe</a></p></section>
+</main>
+<script src="shared/mock.js"></script>
+<script src="shared/akku-ui.js"></script>
+<script src="shared/overview.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const big = kwh => { const e = HW.energy(kwh); return `${e.v}<small>${e.u}</small>`; };
+
+  // Live-Flussbild
+  (function flow() {
+    const l = HW.live();
+    const on = v => v > 0.05;
+    const icon = {
+      sun: '<circle r="9" fill="#ffd36b"/><g stroke="#e3a92a" stroke-width="2">' + [0,45,90,135,180,225,270,315].map(a => `<line x1="${Math.cos(a*Math.PI/180)*12}" y1="${Math.sin(a*Math.PI/180)*12}" x2="${Math.cos(a*Math.PI/180)*16}" y2="${Math.sin(a*Math.PI/180)*16}"/>`).join('') + '</g>',
+      house: '<path d="M-14 2 L0 -12 L14 2 V14 H-14 Z" fill="#fff" stroke="#14212f" stroke-width="2" stroke-linejoin="round"/><rect x="-4" y="5" width="8" height="9" fill="#14212f"/><rect x="-12" y="-14" width="10" height="5" fill="#ffd36b" transform="rotate(-45 -7 -11)"/>',
+      grid: '<path d="M0 -16 L-10 16 M0 -16 L10 16 M-12 -6 H12 M-8 4 H8 M-6 8 L6 14 M6 8 L-6 14" stroke="#14212f" stroke-width="2" fill="none" stroke-linecap="round"/>',
+    };
+    const node = (x, y, ic, title, val) => `<g transform="translate(${x},${y})"><circle r="30" class="node"/><g>${icon[ic]}</g><text y="48" text-anchor="middle" class="ntxt">${title}</text>${val ? `<text y="66" text-anchor="middle" class="nval">${val}</text>` : ''}</g>`;
+    const hofOut = on(l.ueber), hofIn = on(l.bezug);
+    $('flow').innerHTML = `
+      <path d="M85 50 C 170 50, 190 125, 250 125" class="base"/>
+      <path d="M85 50 C 170 50, 190 125, 250 125" class="line ${on(l.voll) ? '' : 'off'}" style="stroke:var(--c-voll)"/>
+      <path d="M85 195 C 170 195, 190 135, 250 135" class="base"/>
+      <path d="M85 195 C 170 195, 190 135, 250 135" class="line ${hofOut ? '' : hofIn ? 'rev' : 'off'}" style="stroke:${hofOut ? 'var(--c-ueber)' : 'var(--c-bezug)'}"/>
+      <text x="168" y="62" text-anchor="middle" class="nval" style="font-size:15px">${HW.power(l.voll)}</text>
+      <text x="168" y="196" text-anchor="middle" class="nval" style="font-size:15px">${hofOut ? HW.power(l.ueber) + ' →' : hofIn ? '← ' + HW.power(l.bezug) : '0 kW'}</text>
+      ${node(55, 50, 'sun', 'Volleinspeisung', '')}
+      ${node(55, 175, 'house', 'Hof mit PV', '')}
+      ${node(275, 130, 'grid', 'Netz', '')}
+      <text x="275" y="214" text-anchor="middle" class="ntxt">${hofIn ? 'Bezug' : 'Einspeisung'}</text>
+      <text x="275" y="232" text-anchor="middle" class="nval">${HW.power(hofIn ? l.bezug : l.einspeisung)}</text>`;
+  })();
+
+  function render(st, p, s, select) {
+    const c = s.cur || { einspeisung: 0, voll: 0, ueber: 0, bezug: 0, bezugZ2: 0 };
+    $('c-ein').innerHTML = big(c.einspeisung);
+    $('c-pct').textContent = compareText(p, s);
+    $('c-pct').classList.toggle('down', (s.pctEinspeisung ?? 0) < 0);
+    $('k-voll').innerHTML = big(c.voll);
+    $('k-ueber').innerHTML = big(c.ueber);
+    $('k-bezug').innerHTML = big(c.bezug);
+    $('k-bezugsub').textContent = c.bezugZ2 > 0.05 ? `inkl. ${HW.energyStr(c.bezugZ2)} Standby Z2` : 'Zähler 1 + 2';
+    $('k-base').innerHTML = s.baseLoad != null ? `${HW.num(s.baseLoad, 1)}<small>kW</small>` : '–';
+    HW.renderBars($('chart'), p, { height: window.innerWidth < 600 ? 240 : 320, selected: st.selected, onSelect: select, barRadius: 3 });
+    const b = st.selected != null ? p.buckets[st.selected] : null;
+    $('detail').innerHTML = b && b.totals
+      ? `<div class="dl"><b>${b.label}</b>` + detailRows(b).map(r => `<span><span class="sw" style="background:var(--c-${r.cls})"></span>${r.label}: <b>${r.v}</b></span>`).join('') + (b.gap ? '<span class="hint">≈ geschätzt (Datenlücke)</span>' : '') + '</div>'
+      : `<span class="hint">Balken antippen für genaue Werte · oben Einspeisung, unten Netzbezug · ≈ = geschätzt</span>`;
+    const m = metersRows();
+    const byZ = {};
+    m.rows.forEach(r => (byZ[r.z] = byZ[r.z] || []).push(r));
+    $('meters').innerHTML = Object.entries(byZ).map(([z, rows]) => `<div class="meter"><div class="z">${z}</div>${rows.map(r => `<div class="r"><span>${r.what}</span><span style="text-align:right"><b>${r.exact}</b><br><small>${r.raw}</small></span></div>`).join('')}</div>`).join('');
+    $('since').textContent = HW.dateStr(HW.START);
+  }
+  render.akkuOpts = { curveHeight: 260 };
+  createOverview(render);
+</script>
+</body>
+</html>

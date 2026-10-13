@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hofwatt – Variante B „Erzählt“</title>
+<link rel="stylesheet" href="shared/chart.css">
+<style>
+  :root {
+    --bg: #faf7f0; --surface: #ffffff; --text: #22201b; --muted: #6b665b; --grid: #ece7dc; --axis: #a19a8a;
+    --hover: rgba(42,90,160,.05); --sel: rgba(42,90,160,.10); --accent: #2a5aa0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 19px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom: 96px; }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 0 16px; }
+  header { padding: 22px 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font: 700 22px/1.2 Georgia, "Times New Roman", serif; letter-spacing: .01em; }
+  header small { color: var(--muted); font-size: 14px; }
+  .now { background: var(--surface); border-radius: 20px; padding: 14px 18px; margin: 8px 0 20px; display: flex; gap: 12px; align-items: center; font-size: 18px; box-shadow: 0 1px 3px rgba(60,50,20,.06); }
+  .pulse { width: 12px; height: 12px; border-radius: 50%; background: var(--c-voll); flex: none; box-shadow: 0 0 0 0 rgba(42,90,160,.5); animation: pulse 2s infinite; }
+  .pulse.bezug { background: var(--c-bezug); box-shadow: 0 0 0 0 rgba(229,130,42,.5); }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 10px rgba(0,0,0,0); } 100% { box-shadow: 0 0 0 0 rgba(0,0,0,0); } }
+  @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+  .pills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .pills button { font: inherit; font-size: 18px; font-weight: 600; min-height: 52px; border-radius: 14px; border: 2px solid var(--grid); background: var(--surface); color: var(--text); cursor: pointer; }
+  .pills button.is-active { border-color: var(--text); background: var(--text); color: #fff; }
+  .pnav { display: grid; grid-template-columns: 56px 1fr 56px; gap: 8px; align-items: center; margin: 12px 0 8px; }
+  .pnav button { height: 56px; border-radius: 14px; border: 0; background: transparent; font-size: 26px; cursor: pointer; color: var(--text); }
+  .pnav button:disabled { opacity: .25; cursor: default; }
+  .pnav span { text-align: center; font-weight: 600; font-size: 18px; }
+  .story { padding: 18px 0 6px; border-top: 1px solid var(--grid); }
+  .story .kicker { font-size: 16px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .07em; display: flex; gap: 8px; align-items: center; }
+  .story .big { font: 700 64px/1.05 Georgia, "Times New Roman", serif; font-variant-numeric: tabular-nums; margin: 4px 0 8px; letter-spacing: -.01em; }
+  .story .big small { font: 600 26px system-ui, sans-serif; color: var(--muted); margin-left: 6px; }
+  .story p { margin: 0 0 10px; }
+  .story b { font-variant-numeric: tabular-nums; }
+  .mark { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -1px; margin-right: 4px; }
+  .mark.voll { background: var(--c-voll); } .mark.ueber { background: var(--c-ueber); } .mark.bezug { background: var(--c-bezug); }
+  .scale { margin: 18px 0 8px; display: grid; gap: 10px; }
+  .scale-row { display: grid; grid-template-columns: 112px 1fr; gap: 10px; align-items: center; font-size: 16px; }
+  .scale-bar { display: flex; gap: 2px; height: 26px; }
+  .scale-bar div { border-radius: 4px; min-width: 2px; }
+  .card { background: var(--surface); border-radius: 20px; padding: 18px; margin: 14px 0; box-shadow: 0 1px 3px rgba(60,50,20,.06); }
+  .card h2 { margin: 0 0 4px; font: 700 22px/1.25 Georgia, serif; }
+  .card .sub { color: var(--muted); font-size: 15px; margin: 0 0 10px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 15px; color: var(--muted); margin-bottom: 6px; }
+  .detail { margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: var(--bg); font-size: 17px; }
+  .detail .hint { color: var(--muted); font-size: 16px; }
+  .detail h3 { margin: 0 0 6px; font-size: 17px; }
+  .drow { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
+  .drow .v { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .meters { list-style: none; padding: 0; margin: 0; }
+  .meters li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--grid); }
+  .meters li:first-child { border-top: 0; }
+  .meters .n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .meters .n small, .meters .w small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
+  .foot { color: var(--muted); font-size: 13px; text-align: center; margin: 20px 0; }
+  nav.bottom { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.96); backdrop-filter: blur(8px); border-top: 1px solid var(--grid); display: flex; justify-content: center; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); z-index: 5; }
+  nav.bottom button { flex: 1; max-width: 320px; font: inherit; font-size: 17px; font-weight: 700; min-height: 56px; border-radius: 16px; border: 0; background: transparent; color: var(--muted); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; line-height: 1.2; }
+  nav.bottom button .ico { font-size: 22px; }
+  nav.bottom button.is-active { background: #eef2f8; color: var(--accent); }
+  /* Akku */
+  [data-akku] { display: grid; gap: 14px; padding-top: 8px; }
+  .ak-title { font: 700 30px/1.2 Georgia, serif; margin: 0 0 6px; }
+  .ak-intro { margin: 0; color: var(--muted); }
+  .ak-sentence { font: 400 24px/1.45 Georgia, serif; margin: 6px 0; }
+  .ak-sentence b { font-weight: 700; }
+  .ak-results, .ak-compare, .ak-controls, .ak-curve-card, .ak-assume { background: var(--surface); border-radius: 20px; padding: 18px; box-shadow: 0 1px 3px rgba(60,50,20,.06); }
+  .ak-results { grid-template-columns: 1fr 1fr; }
+  .ak-res-value { font: 700 30px Georgia, serif; }
+  .ak-controls { grid-template-columns: 1fr; }
+  .ak-h3 { font: 700 22px Georgia, serif; margin: 0; }
+  @media (max-width: 420px) { .story .big { font-size: 52px; } .scale-row { grid-template-columns: 92px 1fr; } .pills button { font-size: 16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>Hofwatt</h1><small data-ago></small></header>
+
+  <section data-pane="uebersicht">
+    <div class="now" id="now"></div>
+    <div class="pills" role="group" aria-label="Zeitraum">
+      <button data-unit="day">Tag</button><button data-unit="week">Woche</button><button data-unit="month">Monat</button><button data-unit="year">Jahr</button>
+    </div>
+    <div class="pnav"><button data-nav="prev" aria-label="Zurück">‹</button><span data-period-label></span><button data-nav="next" aria-label="Weiter">›</button></div>
+
+    <div class="story">
+      <div class="kicker">Ins Netz eingespeist</div>
+      <div class="big" id="b-ein"></div>
+      <p id="b-ein-txt"></p>
+    </div>
+    <div class="story">
+      <div class="kicker">Aus dem Netz bezogen</div>
+      <div class="big" id="b-bez"></div>
+      <p id="b-bez-txt"></p>
+    </div>
+    <div class="scale" id="scale" aria-label="Vergleich Einspeisung und Bezug"></div>
+
+    <div class="card">
+      <h2>So hat es sich verteilt</h2>
+      <p class="sub" id="b-chartsub"></p>
+      <div class="legend"><span><span class="mark voll"></span>Volleinspeisung</span><span><span class="mark ueber"></span>Überschuss</span><span><span class="mark bezug"></span>Netzbezug</span></div>
+      <div id="chart"></div>
+      <div class="detail" id="detail"></div>
+    </div>
+
+    <div class="card">
+      <h2>Zählerstände</h2>
+      <p class="sub">So steht es gerade an den Zählern – schon mit Faktor ×50 umgerechnet.</p>
+      <ul class="meters" id="meters"></ul>
+    </div>
+    <p class="foot">Daten seit <span id="since"></span> · Entwurf B „Erzählt“ · <a href="index.html">alle Entwürfe</a></p>
+  </section>
+
+  <section data-pane="akku" hidden><div data-akku></div><p class="foot">Entwurf B „Erzählt“ · <a href="index.html">alle Entwürfe</a></p></section>
+</div>
+<nav class="bottom">
+  <button data-view="uebersicht"><span class="ico">☀︎</span>Übersicht</button>
+  <button data-view="akku"><span class="ico">▮</span>Lohnt sich ein Akku?</button>
+</nav>
+<script src="shared/mock.js"></script>
+<script src="shared/akku-ui.js"></script>
+<script src="shared/overview.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const big = kwh => { const e = HW.energy(kwh); return `${e.v}<small>${e.u}</small>`; };
+  const PHRASE = { day: 'an diesem Tag', week: 'in dieser Woche', month: 'in diesem Monat', year: 'in diesem Jahr' };
+  const live = HW.live();
+  $('now').innerHTML = live.bezug > 0.2
+    ? `<span class="pulse bezug"></span><span>Gerade kommen <b>${HW.power(live.bezug)}</b> aus dem Netz${live.einspeisung > 0.2 ? ` und <b>${HW.power(live.einspeisung)}</b> gehen hinein` : ''}.</span>`
+    : `<span class="pulse"></span><span>Gerade fließen <b>${HW.power(live.einspeisung)}</b> ins Netz – der Hof braucht nichts von außen.</span>`;
+
+  function render(st, p, s, select) {
+    const c = s.cur || { einspeisung: 0, voll: 0, ueber: 0, bezug: 0, bezugZ2: 0 };
+    $('b-ein').innerHTML = big(c.einspeisung);
+    const l = HW.local(HW.NOW);
+    const when = p.running ? (p.unit === 'day' ? ` bis ${String(l.h).padStart(2, '0')}:${String(l.mi).padStart(2, '0')} Uhr` : ' zum gleichen Zeitpunkt') : '';
+    const prevWord = { day: 'am Vortag', week: 'in der Vorwoche', month: 'im Vormonat', year: 'im Vorjahr' }[p.unit];
+    $('b-ein-txt').innerHTML = `<span class="mark voll"></span><b>${HW.energyStr(c.voll)}</b> kamen aus der Volleinspeisung, <span class="mark ueber"></span><b>${HW.energyStr(c.ueber)}</b> waren Überschuss vom Hof. ` +
+      (s.pctEinspeisung == null ? '' : `Das sind <b>${HW.num(Math.abs(s.pctEinspeisung))} % ${s.pctEinspeisung >= 0 ? 'mehr' : 'weniger'}</b> als ${prevWord}${when}.`);
+    $('b-bez').innerHTML = big(c.bezug);
+    $('b-bez-txt').innerHTML = (s.baseLoad != null ? `Nachts braucht der Hof rund <b>${HW.num(s.baseLoad, 1)} kW</b> – das ist die Grundlast, die immer läuft. ` : '') +
+      (c.bezugZ2 > 0.05 ? `Darin stecken <b>${HW.energyStr(c.bezugZ2)}</b> Standby-Strom der Volleinspeisung.` : '');
+    const mx = Math.max(c.einspeisung, c.bezug, 0.001);
+    $('scale').innerHTML = `
+      <div class="scale-row"><span>Eingespeist</span><div class="scale-bar"><div style="width:${c.voll / mx * 100}%;background:var(--c-voll)"></div><div style="width:${c.ueber / mx * 100}%;background:var(--c-ueber)"></div></div></div>
+      <div class="scale-row"><span>Bezogen</span><div class="scale-bar"><div style="width:${c.bezug / mx * 100}%;background:var(--c-bezug)"></div></div></div>`;
+    $('b-chartsub').textContent = `${PHRASE[p.unit][0].toUpperCase() + PHRASE[p.unit].slice(1)}, aufgeteilt nach ${p.sub}. Oben: was ins Netz ging. Unten: was aus dem Netz kam.`;
+    HW.renderBars($('chart'), p, { height: 240, selected: st.selected, onSelect: select });
+    const b = st.selected != null ? p.buckets[st.selected] : null;
+    $('detail').innerHTML = b && b.totals
+      ? `<h3>${b.label}</h3>` + detailRows(b).map(r => `<div class="drow"><span class="mark ${r.cls}"></span>${r.label}<span class="v">${r.v}</span></div>`).join('') + (b.gap ? '<div class="hint" style="margin-top:6px">≈ Hier war der Lesekopf kurz offline – der Wert ist geschätzt.</div>' : '')
+      : `<span class="hint">👆 Auf einen Balken tippen, dann stehen hier die genauen Zahlen.</span>`;
+    const m = metersRows();
+    $('meters').innerHTML = m.rows.map(r => `<li><span class="w">${r.what}<small>${r.z}</small></span><span class="n">${r.exact}<small>am Display ${r.raw}</small></span></li>`).join('');
+    $('since').textContent = HW.dateStr(HW.START);
+  }
+  createOverview(render);
+</script>
+</body>
+</html>
