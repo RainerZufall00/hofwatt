@@ -1,0 +1,106 @@
+# Hofwatt – alle Dienste. Start auf der NAS über ./deploy.sh, lokal mit:
+#   docker compose --profile dev up -d --build
+# Einstellungen stehen in .env (Vorlage: .env.example).
+name: hofwatt
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  mosquitto:
+    <<: *common
+    image: eclipse-mosquitto:2.0.20
+    environment:
+      TZ: Europe/Berlin
+      MQTT_USER: ${MQTT_USER:?MQTT_USER fehlt in .env}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?MQTT_PASSWORD fehlt in .env}
+    # Passwortdatei bei jedem Start aus der .env erzeugen
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mosquitto_passwd -c -b /mosquitto/passwd "$$MQTT_USER" "$$MQTT_PASSWORD" &&
+        chown mosquitto:mosquitto /mosquitto/passwd && chmod 0600 /mosquitto/passwd &&
+        exec /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ${HOFWATT_DATA:-./data}/mosquitto:/mosquitto/data
+
+  telegraf:
+    <<: *common
+    image: telegraf:1.32.3
+    environment:
+      TZ: Europe/Berlin
+      MQTT_USER: ${MQTT_USER}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+      HOFWATT_FAKTOR_Z1: ${HOFWATT_FAKTOR_Z1:-50}
+      HOFWATT_FAKTOR_Z2: ${HOFWATT_FAKTOR_Z2:-50}
+    volumes:
+      - ./telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
+    depends_on: [mosquitto, victoriametrics]
+
+  victoriametrics:
+    <<: *common
+    image: victoriametrics/victoria-metrics:v1.106.1
+    environment:
+      TZ: Europe/Berlin
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=100y
+      - -httpListenAddr=:8428
+      - -search.latencyOffset=5s  # neueste Werte schneller sichtbar (nur ein Schreiber: Telegraf)
+    ports:
+      - "${VM_PORT:-8428}:8428"
+    volumes:
+      - ${HOFWATT_DATA:-./data}/victoriametrics:/storage
+
+  backup:
+    <<: *common
+    build: ./backup
+    image: hofwatt-backup
+    environment:
+      TZ: Europe/Berlin
+      VM_URL: http://victoriametrics:8428
+      BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY:-14}
+      BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY:-12}
+    volumes:
+      - ${HOFWATT_DATA:-./data}/backup:/backup
+    depends_on: [victoriametrics]
+
+  app:
+    <<: *common
+    build: ./app
+    image: hofwatt-app
+    environment:
+      TZ: Europe/Berlin
+      VM_URL: http://victoriametrics:8428
+      HOFWATT_FAKTOR_Z1: ${HOFWATT_FAKTOR_Z1:-50}
+      HOFWATT_FAKTOR_Z2: ${HOFWATT_FAKTOR_Z2:-50}
+      HOFWATT_MAX_KW: ${HOFWATT_MAX_KW:-200}
+      HOFWATT_LEISTUNG_INVERTIERT: ${HOFWATT_LEISTUNG_INVERTIERT:-}
+      HOFWATT_ZAEHLERTAUSCH: ${HOFWATT_ZAEHLERTAUSCH:-[]}
+      HOFWATT_STROMPREIS_CT: ${HOFWATT_STROMPREIS_CT:-28}
+      HOFWATT_EINSPEISEVERGUETUNG_CT: ${HOFWATT_EINSPEISEVERGUETUNG_CT:-7.5}
+      HOFWATT_AKKUPREIS_EUR_KWH: ${HOFWATT_AKKUPREIS_EUR_KWH:-450}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on: [victoriametrics]
+
+  # Nur für Entwicklung/Test: erzeugt Zählerdaten (Historie + live per MQTT)
+  simulator:
+    profiles: [dev]
+    build: ./simulator
+    image: hofwatt-simulator
+    environment:
+      TZ: Europe/Berlin
+      VM_URL: http://victoriametrics:8428
+      MQTT_HOST: mosquitto
+      MQTT_USER: ${MQTT_USER}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+      HOFWATT_FAKTOR_Z1: ${HOFWATT_FAKTOR_Z1:-50}
+      HOFWATT_FAKTOR_Z2: ${HOFWATT_FAKTOR_Z2:-50}
+    depends_on: [mosquitto, victoriametrics, telegraf]

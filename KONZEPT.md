@@ -20,7 +20,8 @@ Stand: 13.10.2026. Ergebnis der Konzeptrunde; ersetzt in allen Abweichungen das 
 | Erfasst | 1.8.0, 2.8.0, 16.7.0 | 1.8.0, 2.8.0, 16.7.0 |
 
 - Betrieb **nur mit PIN** (volle Auflösung, Momentanleistung 16.7.0).
-- PV-Anlagen: mehrere Anlagen/Wechselrichter, ca. 110 kWp (Aufteilung offen), keine Wechselrichter-Schnittstelle.
+- PV-Anlagen: mehrere Anlagen/Wechselrichter, **100 kWp gesamt: 60 kWp Eigenverbrauchsanlage (hinter Z1), 40 kWp Volleinspeisung (Z2)**, keine Wechselrichter-Schnittstelle.
+- Hofverbrauch: ca. **30.000 kWh/Jahr**.
 
 ## Architektur
 
@@ -75,6 +76,9 @@ Offen gehalten für später: `strom_erzeugung_kwh{anlage="…"}` (falls die PV-E
 
 ## App „Hofwatt“
 
+Design: **Entwurf A „Klar“** (`docs/mockups/a-klar.html`).
+
+
 - Python/FastAPI-Backend + statisches Vanilla-JS-Frontend, Chart-Bibliothek im Image (kein CDN).
 - Deutsch, hell, ruhig, große Schrift und Touch-Ziele, handytauglich.
 - Zugriff: Hof-LAN und vorhandenes VPN, **kein Login**.
@@ -107,7 +111,7 @@ Offen gehalten für später: `strom_erzeugung_kwh{anlage="…"}` (falls die PV-E
 ## Entwicklung
 
 - Simulator: 1–2 Jahre Historie direkt in VictoriaMetrics (`/api/v1/import`) + live per MQTT im Tasmota-Format, mit eingebauten Störungen (Lücken, 0-Werte).
-- Annahmen bis zur Klärung: 110 kWp gesamt (bestätigt), Aufteilung angenommen 40 kWp Eigenverbrauch / 70 kWp Volleinspeisung, ~60.000 kWh Bezug/Jahr, Milchvieh-Lastprofil.
+- Simulator-Werte: 60 kWp Eigenverbrauch / 40 kWp Volleinspeisung, ~30.000 kWh Verbrauch/Jahr, Lastprofil mit Melkspitzen (Annahme).
 - Reihenfolge: Design-Varianten → Auswahl → Stack + Simulator → App → Deploy/Backup → README.
 
 ## Liefergegenstände
@@ -125,6 +129,5 @@ Offen gehalten für später: `strom_erzeugung_kwh{anlage="…"}` (falls die PV-E
 - [ ] Wandlerfaktor und Typ von Zähler 2
 - [ ] PIN beim Messstellenbetreiber
 - [ ] Vorzeichen von 16.7.0 an beiden Zählern
-- [ ] kWp-Aufteilung, Hof-Jahresbezug, Lastprofil
 - [ ] Tarife: Strompreis, Einspeisevergütung (Überschuss)
 - [ ] Freie Ports auf der Synology

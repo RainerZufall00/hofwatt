@@ -1,0 +1,171 @@
+import asyncio
+from datetime import date, datetime
+
+from hofwatt.config import load_settings
+from hofwatt.periods import TZ, period, same_span_end, shift, ts_of
+from hofwatt.series import clean
+from hofwatt.service import Service
+
+
+# ---------- Zeiträume ----------
+
+def test_dst_days_have_23_and_25_hours():
+    assert len(period("day", date(2026, 3, 29)).buckets) == 23
+    autumn = period("day", date(2026, 10, 25)).buckets
+    assert len(autumn) == 25
+    assert autumn[2].label == "02:00 – 03:00 Uhr (Sommerzeit)"
+    assert autumn[3].label == "02:00 – 03:00 Uhr (Winterzeit)"
+    assert autumn[1].label == "01:00 – 02:00 Uhr"
+
+
+def test_period_labels():
+    assert period("day", date(2026, 10, 13), today=date(2026, 10, 13)).label == "Heute · Dienstag, 13. Oktober 2026"
+    assert period("day", date(2026, 10, 12), today=date(2026, 10, 13)).label == "Gestern · Montag, 12. Oktober 2026"
+    assert period("week", date(2026, 10, 14)).label == "KW 42 · 12.10. – 18.10.2026"
+    assert period("month", date(2026, 2, 10)).label == "Februar 2026"
+    assert len(period("month", date(2028, 2, 10)).buckets) == 29
+    assert period("year", date(2026, 5, 5)).label == "Jahr 2026"
+
+
+def test_month_boundaries_are_local_midnight():
+    p = period("month", date(2026, 3, 15))
+    assert datetime.fromtimestamp(p.start, TZ) == datetime(2026, 3, 1, tzinfo=TZ)
+    assert datetime.fromtimestamp(p.end, TZ) == datetime(2026, 4, 1, tzinfo=TZ)
+
+
+def test_same_span_end():
+    now = int(datetime(2026, 3, 31, 11, 42, tzinfo=TZ).timestamp())
+    prev = period("month", shift("month", date(2026, 3, 31), -1))
+    # 31. März → Vormonat hat nur 28 Tage: Vergleich bis 28. Februar 11:42
+    assert datetime.fromtimestamp(same_span_end("month", prev, now), TZ) == datetime(2026, 2, 28, 11, 42, tzinfo=TZ)
+    prev_day = period("day", date(2026, 3, 30))
+    assert datetime.fromtimestamp(same_span_end("day", prev_day, now), TZ) == datetime(2026, 3, 30, 11, 42, tzinfo=TZ)
+
+
+# ---------- Bereinigung ----------
+
+T = [i * 3600 for i in range(8)]
+
+
+def test_clean_drops_zero_and_interpolates():
+    c = clean(T, {0: 100, 3600: 110, 7200: 0, 10800: 130}, max_kw=200)
+    assert c.at(7200) == (120, True)
+    assert c.delta(0, 10800) == (30, False)  # beide Grenzen gemessen → exakt
+    assert c.delta(3600, 7200) == (10, True)
+
+
+def test_clean_ignores_decrease_and_spike():
+    c = clean(T[:5], {0: 100, 3600: 90, 7200: 9000, 10800: 130, 14400: 140}, max_kw=200)
+    assert c.at(3600)[0] == 110 and c.at(7200)[0] == 120
+    assert c.delta(0, 14400)[0] == 40
+
+
+def test_clean_rejects_spike_as_first_value():
+    c = clean(T[:4], {0: 9000, 3600: 110, 7200: 120, 10800: 130}, max_kw=200)
+    assert c.at(0) == (None, False)
+    assert c.at(3600)[0] == 110
+
+
+def test_clean_leading_and_trailing_unknown():
+    c = clean(T[:5], {3600: 110, 7200: 120}, max_kw=200)
+    assert c.at(0)[0] is None and c.at(14400)[0] is None
+    assert c.delta(0, 7200)[0] is None
+
+
+def test_clean_meter_swap_offset():
+    c = clean(T[:4], {0: 1000, 3600: 1010, 7200: 5, 10800: 15}, max_kw=200, offsets=[(7200, 1015)])
+    assert c.delta(0, 10800)[0] == 30
+
+
+# ---------- Auswertung mit Fake-Datenbank ----------
+
+class FakeVM:
+    """Liefert last_over_time-Semantik aus Minutenwerten."""
+
+    def __init__(self, samples):
+        self.samples = samples  # {(zaehler, name): [(ts, wert), ...]} aufsteigend
+
+    def _last(self, rows, t0, t1):
+        hit = [v for ts, v in rows if t0 < ts <= t1]
+        return hit[-1] if hit else None
+
+    async def range(self, query, start, end, step):
+        out = []
+        for (z, name), rows in self.samples.items():
+            vals = {t: v for t in range(start, end + 1, step) if (v := self._last(rows, t - step, t)) is not None}
+            out.append(({"__name__": f"strom_{name}", "zaehler": z}, vals))
+        return out
+
+    async def instant(self, query, ts=None):
+        if "tfirst_over_time" in query:
+            return [({}, min(rows[0][0] for rows in self.samples.values()))]
+        out = []
+        for (z, name), rows in self.samples.items():
+            v = self._last(rows, ts - 900, ts)
+            if v is not None:
+                out.append(({"__name__": f"strom_{name}", "zaehler": z}, v))
+        return out
+
+
+def make_samples(start, end, kw_einsp=10.0, kw_bezug=2.0, gap=None, zero_at=None):
+    s = {k: [] for k in [("z1", "bezug_kwh"), ("z1", "einspeisung_kwh"), ("z2", "bezug_kwh"), ("z2", "einspeisung_kwh")]}
+    for t in range(start, end, 60):
+        if gap and gap[0] <= t < gap[1]:
+            continue
+        h = (t - start) / 3600
+        s[("z1", "bezug_kwh")].append((t, 1000 + kw_bezug * h))
+        s[("z1", "einspeisung_kwh")].append((t, 0 if t == zero_at else 5000 + kw_einsp * h))
+        s[("z2", "bezug_kwh")].append((t, 10.0))
+        s[("z2", "einspeisung_kwh")].append((t, 8000 + kw_einsp * h))
+    return s
+
+
+def service_at(samples, now_dt):
+    return Service(FakeVM(samples), load_settings({}), clock=lambda: now_dt.timestamp())
+
+
+def test_overview_day_with_gap_and_glitch():
+    start = ts_of(date(2026, 10, 10))
+    gap = (ts_of(date(2026, 10, 12), 1), ts_of(date(2026, 10, 12), 6) + 1800)
+    samples = make_samples(start, ts_of(date(2026, 10, 13), 12), gap=gap, zero_at=ts_of(date(2026, 10, 12), 9))
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ))
+    res = asyncio.run(svc.overview("day", date(2026, 10, 12)))
+    assert res["label"] == "Gestern · Montag, 12. Oktober 2026"
+    assert abs(res["totals"]["voll"] - 240) < 0.5 and abs(res["totals"]["ueber"] - 240) < 0.5
+    assert abs(res["totals"]["bezug"] - 48) < 0.5
+    hours = res["buckets"]
+    assert hours[3]["estimated"] and not hours[12]["estimated"]
+    assert abs(hours[3]["voll"] - 10) < 0.3  # Lücke gleichmäßig verteilt
+    assert abs(res["base_load_kw"] - 2) < 0.05
+    assert res["compare"]["pct"] is not None and abs(res["compare"]["pct"]) < 1
+
+
+def test_overview_today_running_and_navigation():
+    start = ts_of(date(2026, 10, 10))
+    samples = make_samples(start, ts_of(date(2026, 10, 13), 11, ) + 42 * 60)
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ))
+    res = asyncio.run(svc.overview("day", date(2026, 10, 13)))
+    assert res["running"] and res["next_date"] is None and res["prev_date"] == "2026-10-12"
+    assert res["buckets"][12]["future"] and not res["buckets"][11]["future"]
+    assert abs(res["totals"]["voll"] - 10 * 11.7) < 0.5
+    assert "bis 11:42 Uhr" in res["compare"]["text"]
+    first = asyncio.run(svc.overview("day", date(2026, 10, 10)))
+    assert first["prev_date"] is None
+
+
+def test_overview_dst_day_totals():
+    start = ts_of(date(2026, 10, 23))
+    samples = make_samples(start, ts_of(date(2026, 10, 27)))
+    svc = service_at(samples, datetime(2026, 10, 27, 12, 0, tzinfo=TZ))
+    res = asyncio.run(svc.overview("day", date(2026, 10, 25)))
+    assert len(res["buckets"]) == 25
+    assert abs(res["totals"]["voll"] - 250) < 0.5
+
+
+def test_akku_series():
+    start = ts_of(date(2026, 10, 10))
+    samples = make_samples(start, ts_of(date(2026, 10, 13), 11))
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 0, tzinfo=TZ))
+    res = asyncio.run(svc.akku())
+    assert res["available"] and not res["full"]
+    assert abs(sum(res["ueber"]) - 10 * (res["days"] * 24)) < 1

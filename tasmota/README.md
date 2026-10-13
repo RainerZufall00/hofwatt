@@ -1,0 +1,37 @@
+# Tasmota-Einrichtung (Hichi IR WiFi)
+
+Ein Hichi-Kopf pro Zähler. Die Köpfe senden **Rohwerte** – also genau das, was auf dem Zählerdisplay steht.
+Den Wandlerfaktor rechnet Telegraf ein (`HOFWATT_FAKTOR_Z1` / `HOFWATT_FAKTOR_Z2` in der `.env`).
+
+## 1. WLAN und MQTT
+
+In der Tasmota-Weboberfläche des Kopfs:
+
+- **Konfiguration → MQTT**
+  - Host: IP der Synology
+  - Port: `MQTT_PORT` aus der `.env` (Standard 1883)
+  - Benutzer / Passwort: `MQTT_USER` / `MQTT_PASSWORD` aus der `.env`
+  - Topic: `hofwatt_z1` (Zähler 1) bzw. `hofwatt_z2` (Zähler 2)
+  - Full Topic: `%prefix%/%topic%/` (Standard lassen)
+- **Konsole**:
+  ```
+  TelePeriod 10
+  ```
+
+## 2. Script
+
+**Werkzeuge → Script bearbeiten**, Haken bei „Script enable“, Inhalt aus [`z1.tas`](z1.tas) bzw. [`z2.tas`](z2.tas) einfügen, speichern.
+
+Beide Scripts sind gleich und nutzen den Meter-Namen `SML`. Welcher Zähler es ist, ergibt sich aus dem MQTT-Topic.
+
+Der Empfangspin steht in der Zeile `+1,3,s,0,9600,SML` (hier GPIO3). Bei manchen Hichi-Versionen ist es ein anderer Pin – siehe Aufdruck bzw. Herstellerangabe.
+
+## 3. Prüfen
+
+In der Tasmota-Hauptseite müssen Bezug, Einspeisung und Leistung erscheinen. Dann:
+
+1. **Zählerstand vergleichen:** Der Wert „Bezug“ in Tasmota muss exakt der Anzeige 1.8.0 am Zähler entsprechen (ohne Faktor).
+2. **Vorzeichen der Leistung prüfen:** Bei Einspeisung sollte `Leistung` **negativ** sein, bei Bezug positiv. Ist es bei einem Zähler umgekehrt, in der `.env` eintragen: `HOFWATT_LEISTUNG_INVERTIERT=z2` (bzw. `z1` oder `z1,z2`).
+3. **Telegraf/Datenbank:** `http://<synology>:<VM_PORT>/api/v1/query?query=strom_bezug_kwh` muss den Wert × Faktor zeigen.
+
+Ohne PIN zeigt der Zähler keine Leistung (16.7.0) und ggf. gerundete Zählerstände. Die PIN gibt es beim Messstellenbetreiber; eingegeben wird sie mit der Taschenlampe an der optischen Schnittstelle.

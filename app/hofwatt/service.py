@@ -1,0 +1,218 @@
+"""Auswertungen für die Oberfläche – Mengen immer als Differenz bereinigter Zählerstände."""
+
+import asyncio
+import time
+from datetime import date
+
+from .config import Settings
+from .periods import Period, local, period, same_span_end, shift, ts_of
+from .series import Counter, clean
+from .vm import VM
+
+SERIES = (("z1", "bezug_kwh"), ("z1", "einspeisung_kwh"), ("z2", "bezug_kwh"), ("z2", "einspeisung_kwh"))
+COUNTERS = '{__name__=~"strom_(bezug|einspeisung)_kwh"}'
+LOOKBACK = 48 * 3600  # so weit vor dem Zeitraum wird gelesen, damit Lücken an der Grenze interpoliert werden können
+STALE_AFTER = 300
+PREV_WORD = {"day": "gestern", "week": "Vorwoche", "month": "Vormonat", "year": "Vorjahr"}
+AKKU_STEP = 300
+AKKU_CACHE_SECONDS = 600
+
+
+def _add(*xs):
+    xs = [x for x in xs if x is not None]
+    return sum(xs) if xs else None
+
+
+def _key(metric: dict):
+    return metric.get("zaehler"), metric.get("__name__", "").removeprefix("strom_")
+
+
+class Service:
+    def __init__(self, vm: VM, settings: Settings, clock=time.time):
+        self.vm = vm
+        self.s = settings
+        self.clock = clock
+        self._first_data: int | None = None
+        self._akku: tuple[float, dict] | None = None
+
+    def now(self) -> int:
+        return int(self.clock())
+
+    async def first_data(self) -> int | None:
+        if self._first_data is None:
+            res = await self.vm.instant(f"min(tfirst_over_time({COUNTERS}[36500d]))", self.now())
+            if res:
+                self._first_data = int(res[0][1])
+        return self._first_data
+
+    async def counters(self, start: int, end: int, step: int = 3600) -> dict[tuple, Counter]:
+        """Bereinigte Zählerstände auf dem Raster von (start − LOOKBACK) bis end, plus `end` selbst."""
+        grid_start = (start - LOOKBACK) // step * step
+        grid_end = end // step * step
+        times = list(range(grid_start, grid_end + 1, step))
+        raw: dict[tuple, dict[int, float]] = {k: {} for k in SERIES}
+        for metric, values in await self.vm.range(f"last_over_time({COUNTERS}[{step}s]) keep_metric_names", grid_start, grid_end, step):
+            if _key(metric) in raw:
+                raw[_key(metric)].update(values)
+        if end != grid_end:
+            times.append(end)
+            for metric, v in await self.vm.instant(f"last_over_time({COUNTERS}[15m]) keep_metric_names", end):
+                if _key(metric) in raw:
+                    raw[_key(metric)][end] = v
+        return {
+            k: clean(times, raw[k], self.s.max_kw, [(sw.since, sw.offset) for sw in self.s.swaps if (sw.zaehler, sw.metric) == k])
+            for k in SERIES
+        }
+
+    @staticmethod
+    def totals(c: dict[tuple, Counter], t0: int, t1: int) -> dict:
+        d = {k: c[k].delta(t0, t1) for k in SERIES}
+        voll, ueber = d[("z2", "einspeisung_kwh")][0], d[("z1", "einspeisung_kwh")][0]
+        b1, b2 = d[("z1", "bezug_kwh")][0], d[("z2", "bezug_kwh")][0]
+        return {
+            "voll": voll,
+            "ueber": ueber,
+            "einspeisung": _add(voll, ueber),
+            "bezug_z1": b1,
+            "bezug_z2": b2,
+            "bezug": _add(b1, b2),
+            "estimated": any(e for _, e in d.values()),
+        }
+
+    def _base_load(self, c: dict[tuple, Counter], p: Period, end: int) -> float | None:
+        """Ø Bezugsleistung 0–4 Uhr: nachts ist Verbrauch = Bezug."""
+        energy = hours = 0.0
+        d = local(p.start).date()
+        while ts_of(d) < end:
+            t0, t4 = ts_of(d), ts_of(d, 4)
+            if t4 <= end:
+                e = _add(c[("z1", "bezug_kwh")].delta(t0, t4)[0], c[("z2", "bezug_kwh")].delta(t0, t4)[0])
+                if e is not None:
+                    energy += e
+                    hours += (t4 - t0) / 3600
+            d = date.fromordinal(d.toordinal() + 1)
+        return energy / hours if hours else None
+
+    async def overview(self, unit: str, anchor: date) -> dict:
+        now = self.now()
+        today = local(now).date()
+        anchor = min(anchor, today)
+        p = period(unit, anchor, today)
+        prev = period(unit, shift(unit, anchor, -1))
+        running = p.start <= now < p.end
+        end = min(p.end, now)
+        cmp_end = same_span_end(unit, prev, now) if running else prev.end
+
+        first, c, pc = await asyncio.gather(self.first_data(), self.counters(p.start, end), self.counters(prev.start, cmp_end))
+
+        buckets = []
+        for b in p.buckets:
+            future = b.start >= now
+            t = None if future else self.totals(c, b.start, min(b.end, now))
+            buckets.append({
+                "label": b.label,
+                "tick": b.tick,
+                "tick_show": b.tick_show,
+                "future": future,
+                "nodata": t is None or (t["einspeisung"] is None and t["bezug"] is None),
+                "voll": t and t["voll"],
+                "ueber": t and t["ueber"],
+                "bezug": t and t["bezug"],
+                "bezug_z2": t and t["bezug_z2"],
+                "estimated": bool(t and t["estimated"]),
+            })
+
+        cur, before = self.totals(c, p.start, end), self.totals(pc, prev.start, cmp_end)
+        pct = None
+        if cur["einspeisung"] is not None and before["einspeisung"] and before["einspeisung"] > 0.5:
+            pct = (cur["einspeisung"] / before["einspeisung"] - 1) * 100
+        if pct is None:
+            text = "kein Vergleich möglich (keine Daten im Vorzeitraum)"
+        else:
+            n = local(now)
+            when = (f" bis {n:%H:%M} Uhr" if unit == "day" else " zum gleichen Zeitpunkt") if running else ""
+            text = f"{'+' if pct >= 0 else '−'}{abs(pct):.0f} % ggü. {PREV_WORD[unit]}{when}"
+
+        nxt = shift(unit, anchor, 1)
+        return {
+            "unit": unit,
+            "date": anchor.isoformat(),
+            "label": p.label,
+            "running": running,
+            "prev_date": prev.anchor.isoformat() if first is not None and prev.end > first else None,
+            "next_date": nxt.isoformat() if period(unit, nxt).start <= now else None,
+            "first_data": first,
+            "totals": cur,
+            "compare": {"pct": pct, "text": text},
+            "base_load_kw": self._base_load(c, p, end),
+            "buckets": buckets,
+        }
+
+    async def live(self) -> dict:
+        now = self.now()
+        values, seen, power = await asyncio.gather(
+            self.vm.instant('last_over_time({__name__=~"strom_(bezug|einspeisung)_kwh(_roh)?"}[1d]) keep_metric_names', now),
+            self.vm.instant(f"tlast_over_time({COUNTERS}[1d]) keep_metric_names", now),
+            self.vm.instant("last_over_time(strom_leistung_w[1m])", now),
+        )
+        meters = {z: {"zaehler": z, "faktor": self.s.factors[z], "last_seen": None} for z in ("z1", "z2")}
+        for metric, v in values:
+            z, name = _key(metric)
+            if z in meters:
+                meters[z][name] = v
+        for metric, t in seen:
+            z = metric.get("zaehler")
+            if z in meters:
+                meters[z]["last_seen"] = max(int(t), meters[z]["last_seen"] or 0)
+        watts = {}
+        for metric, w in power:
+            z = metric.get("zaehler")
+            if z in meters:
+                watts[z] = -w if z in self.s.inverted_power else w
+        live_power = None
+        if len(watts) == 2:  # nur anzeigen, wenn beide Zähler Leistung liefern (mit PIN)
+            live_power = {
+                "einspeisung_kw": sum(max(-w, 0) for w in watts.values()) / 1000,
+                "bezug_kw": sum(max(w, 0) for w in watts.values()) / 1000,
+            }
+        last = [m["last_seen"] for m in meters.values() if m["last_seen"]]
+        return {
+            "now": now,
+            "updated_at": max(last) if last else None,
+            "power": live_power,
+            "meters": list(meters.values()),
+            "stale": [z for z, m in meters.items() if not m["last_seen"] or now - m["last_seen"] > STALE_AFTER],
+        }
+
+    async def akku(self) -> dict:
+        now = self.now()
+        if self._akku and now - self._akku[0] < AKKU_CACHE_SECONDS:
+            return self._akku[1]
+        defaults = {"price_ct": self.s.price_ct, "feedin_ct": self.s.feedin_ct, "battery_eur_kwh": self.s.battery_eur_kwh}
+        first = await self.first_data()
+        if first is None:
+            return {"available": False, "defaults": defaults}
+        start = -(-max(first, now - 365 * 86400) // AKKU_STEP) * AKKU_STEP
+        end = now // AKKU_STEP * AKKU_STEP
+        c = await self.counters(start, end, AKKU_STEP)
+        times = range(start, end + 1, AKKU_STEP)
+
+        def deltas(key):
+            out = []
+            for t0, t1 in zip(times, times[1:]):
+                d = c[key].delta(t0, t1)[0]
+                out.append(round(d, 4) if d else 0)
+            return out
+
+        result = {
+            "available": True,
+            "start": start,
+            "step": AKKU_STEP,
+            "days": (end - start) / 86400,
+            "full": end - start >= 364 * 86400,
+            "bezug": deltas(("z1", "bezug_kwh")),
+            "ueber": deltas(("z1", "einspeisung_kwh")),
+            "defaults": defaults,
+        }
+        self._akku = (now, result)
+        return result

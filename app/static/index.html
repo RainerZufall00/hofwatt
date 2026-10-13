@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5f4ef">
+<title>Hofwatt</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='5' fill='%23e5a92a'/><g stroke='%23e5a92a' stroke-width='2'><path d='M12 1v4M12 19v4M1 12h4M19 12h4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M4.2 19.8 7 17M17 7l2.8-2.8'/></g></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><h1>Hofwatt</h1><small id="ago">Lade Daten …</small></div>
+    <div class="live" id="live" hidden aria-label="Aktuelle Leistung">
+      <span class="chip"><span class="dot ein"></span>Einspeisung <b id="live-ein"></b></span>
+      <span class="chip"><span class="dot bez"></span>Netzbezug <b id="live-bez"></b></span>
+    </div>
+  </header>
+  <div class="banner" id="banner" hidden></div>
+  <nav class="tabs"><button data-view="uebersicht">Übersicht</button><button data-view="akku">Lohnt sich ein Akku?</button></nav>
+
+  <section data-pane="uebersicht">
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Zeitraum">
+        <button data-unit="day">Tag</button><button data-unit="week">Woche</button><button data-unit="month">Monat</button><button data-unit="year">Jahr</button>
+      </div>
+      <div class="pnav"><button data-nav="prev" aria-label="Zurück">◀</button><span id="period-label">&nbsp;</span><button data-nav="next" aria-label="Weiter">▶</button></div>
+    </div>
+
+    <div class="tiles">
+      <div class="tile hero">
+        <div>
+          <div class="lbl">Eingespeist gesamt</div>
+          <div class="val" id="t-ein">–</div>
+          <div class="split" id="t-split"></div>
+          <div class="sub" id="t-splitlbl"></div>
+        </div>
+        <div><span class="badge" id="t-pct"></span></div>
+      </div>
+      <div class="tile"><div class="lbl"><span class="sw voll"></span>Volleinspeisung</div><div class="val" id="t-voll">–</div><div class="sub">Zähler 2</div></div>
+      <div class="tile"><div class="lbl"><span class="sw ueber"></span>Überschuss eingespeist</div><div class="val" id="t-ueber">–</div><div class="sub">Zähler 1</div></div>
+      <div class="tile"><div class="lbl"><span class="sw bezug"></span>Aus dem Netz bezogen</div><div class="val" id="t-bezug">–</div><div class="sub" id="t-bezugsub">Zähler 1 + 2</div></div>
+      <div class="tile"><div class="lbl"><span class="sw base"></span>Grundlast nachts</div><div class="val" id="t-base">–</div><div class="sub">Ø Verbrauch 0–4 Uhr</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Verlauf</h2>
+        <div class="legend"><span><i class="sw voll"></i>Volleinspeisung</span><span><i class="sw ueber"></i>Überschuss</span><span><i class="sw bezug"></i>Netzbezug</span></div>
+      </div>
+      <div id="chart" class="chart"></div>
+      <div class="detail" id="detail"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Zählerstände</h2><span class="legend" id="factor-note"></span></div>
+      <table class="meters" id="meters"></table>
+    </div>
+    <p class="foot" id="foot"></p>
+  </section>
+
+  <section data-pane="akku" hidden><div id="akku"></div></section>
+</div>
+<script src="app.js"></script>
+<script src="akku.js"></script>
+</body>
+</html>

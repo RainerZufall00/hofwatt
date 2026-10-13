@@ -1,0 +1,75 @@
+"""Zählerstände bereinigen: Lesefehler verwerfen, Lücken interpolieren.
+
+Regeln (siehe KONZEPT.md):
+- Werte ≤ 0 sind Lesefehler.
+- Ein Zählerstand fällt nie. Rückgänge werden ignoriert (Zählertausch wird vorher per Offset ausgeglichen).
+- Ein Sprung nach oben, der schneller wäre als `max_kw`, ist ein Lesefehler.
+- Fehlende Werte zwischen zwei gültigen werden linear interpoliert und als geschätzt markiert.
+- Vor dem ersten und nach dem letzten gültigen Wert gibt es keinen Wert (None).
+"""
+
+from dataclasses import dataclass
+
+TOLERANCE_KWH = 0.5
+
+
+@dataclass
+class Counter:
+    """Bereinigte Zählerstände an festen Zeitpunkten."""
+
+    values: dict[int, float | None]
+    estimated: dict[int, bool]
+
+    def at(self, ts: int) -> tuple[float | None, bool]:
+        return self.values.get(ts), self.estimated.get(ts, False)
+
+    def delta(self, t0: int, t1: int) -> tuple[float | None, bool]:
+        v0, e0 = self.at(t0)
+        v1, e1 = self.at(t1)
+        if v0 is None or v1 is None:
+            return None, False
+        return max(0.0, v1 - v0), e0 or e1
+
+
+def _plausible(v0: float, t0: int, v1: float, t1: int, max_kw: float) -> bool:
+    return 0 <= v1 - v0 <= max_kw * (t1 - t0) / 3600 + TOLERANCE_KWH
+
+
+def clean(times: list[int], raw: dict[int, float], max_kw: float, offsets: list[tuple[int, float]] = ()) -> Counter:
+    """`times` aufsteigend; `raw` enthält die gemessenen Werte (fehlende Zeitpunkte fehlen im Dict)."""
+    vals: list[float | None] = []
+    for t in times:
+        v = raw.get(t)
+        if v is not None and v > 0:
+            v += sum(off for since, off in offsets if t >= since)
+            vals.append(v)
+        else:
+            vals.append(None)
+
+    accepted: list[float | None] = [None] * len(times)
+    last_i = None
+    for i, v in enumerate(vals):
+        if v is None:
+            continue
+        if last_i is None:
+            # erster Wert: nur übernehmen, wenn einer der nächsten Werte dazu passt (sonst ist er selbst ein Ausreißer)
+            following = [j for j in range(i + 1, len(vals)) if vals[j] is not None][:3]
+            if following and not any(_plausible(v, times[i], vals[j], times[j], max_kw) for j in following):
+                continue
+        elif not _plausible(accepted[last_i], times[last_i], v, times[i], max_kw):
+            continue
+        accepted[i] = v
+        last_i = i
+
+    values: dict[int, float | None] = {}
+    estimated: dict[int, bool] = {}
+    known = [i for i, v in enumerate(accepted) if v is not None]
+    for k, i in enumerate(known):
+        values[times[i]] = accepted[i]
+        if k + 1 < len(known):
+            j = known[k + 1]
+            for m in range(i + 1, j):
+                frac = (times[m] - times[i]) / (times[j] - times[i])
+                values[times[m]] = accepted[i] + frac * (accepted[j] - accepted[i])
+                estimated[times[m]] = True
+    return Counter(values, estimated)

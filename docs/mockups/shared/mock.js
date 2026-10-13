@@ -41,7 +41,7 @@ const HW = (() => {
   }
   const rnd = mulberry32(42);
   const z1in = new Float32Array(N), z1out = new Float32Array(N), z2out = new Float32Array(N), z2in = new Float32Array(N);
-  const KWP_EIGEN = 40, KWP_VOLL = 70, LAT = 49.5 * Math.PI / 180;
+  const KWP_EIGEN = 60, KWP_VOLL = 40, LAT = 49.5 * Math.PI / 180;
   let lastDay = -1, dayClear = 0.7, clear = 0.7, doy = 0, lastLoadJitter = 0;
   for (let i = 0; i < N; i++) {
     const ts = START + i * STEP;
@@ -70,12 +70,12 @@ const HW = (() => {
     const workday = L.wd !== 0;
     const summerLoad = L.m >= 4 && L.m <= 8;
     lastLoadJitter = 0.8 * lastLoadJitter + 0.2 * (rnd() - 0.5) * 3;
-    let load = 3.6 + lastLoadJitter;
-    if ((h >= 5 && h < 7) || (h >= 17 && h < 19)) load += 15 + 2 * rnd();
-    if ((h >= 7 && h < 9) || (h >= 19 && h < 21)) load += 7;
-    if (workday && h >= 8 && h < 17) load += 3 + 4 * rnd();
-    if (summerLoad && h >= 10 && h < 19) load += 3;
-    load = Math.max(1.5, load);
+    let load = 1.5 + lastLoadJitter * 0.4;
+    if ((h >= 5 && h < 7) || (h >= 17 && h < 19)) load += 6 + rnd();
+    if ((h >= 7 && h < 9) || (h >= 19 && h < 21)) load += 3;
+    if (workday && h >= 8 && h < 17) load += 1 + 2 * rnd();
+    if (summerLoad && h >= 10 && h < 19) load += 1;
+    load = Math.max(0.8, load);
 
     const net = load - pvE;
     z1in[i] = Math.max(net, 0) / 12;
