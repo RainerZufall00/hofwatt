@@ -52,7 +52,7 @@ Den ausgegebenen Schlüssel bei GitHub eintragen: Repo → **Settings → Deploy
 ### 3. Code holen und einstellen
 
 ```bash
-git clone git@github.com:<github-name>/hofwatt.git /volume1/docker/hofwatt
+git clone git@github.com:RainerZufall00/hofwatt.git /volume1/docker/hofwatt
 ```
 
 ```bash
