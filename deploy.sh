@@ -12,11 +12,17 @@ say() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ -f .env ] || fail ".env fehlt. Vorlage kopieren und anpassen: cp .env.example .env"
-env_get() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
+env_get() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true; }
 DATA=$(env_get HOFWATT_DATA); DATA=${DATA:-./data}
 APP_PORT=$(env_get APP_PORT); APP_PORT=${APP_PORT:-8080}
 VM_PORT=$(env_get VM_PORT); VM_PORT=${VM_PORT:-8428}
 grep -q '^MQTT_PASSWORD=bitte-aendern' .env && fail "Bitte zuerst MQTT_PASSWORD in der .env ändern."
+if [ -z "$(env_get VM_DELETE_KEY)" ]; then
+  # Ohne Schlüssel könnte jedes Gerät im Heimnetz Messwerte löschen
+  sed -i '/^VM_DELETE_KEY=/d' .env
+  echo "VM_DELETE_KEY=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')" >> .env
+  echo "Löschschlüssel für die Datenbank erzeugt (VM_DELETE_KEY in .env)."
+fi
 
 # Docker auf der Synology braucht meist sudo; Compose heißt je nach Version „docker compose“ oder „docker-compose“
 SUDO=""; docker info >/dev/null 2>&1 || SUDO="sudo"

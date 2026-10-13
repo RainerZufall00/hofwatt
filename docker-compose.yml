@@ -55,6 +55,7 @@ services:
       - -httpListenAddr=:8428
       - -search.latencyOffset=5s  # neueste Werte schneller sichtbar (nur ein Schreiber: Telegraf)
       - -dedup.minScrapeInterval=1ms  # gleiche Zeitstempel nur einmal speichern (sicherer Restore)
+      - -deleteAuthKey=${VM_DELETE_KEY:-}  # Löschen nur mit Schlüssel (Lesen bleibt im Heimnetz offen); deploy.sh legt ihn an
     ports:
       - "${VM_PORT:-8428}:8428"
     volumes:

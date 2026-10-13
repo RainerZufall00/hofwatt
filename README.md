@@ -116,7 +116,9 @@ Der Dienst `backup` sichert jede Nacht um 2:30 Uhr nach `hofwatt-data/backup/`:
 |---|---|---|
 | `voll/` | kompletter, verlustfreier Export (für `restore.sh`) | 14 Tage |
 | `monat/` | Stand am Monatsersten | 12 Monate |
-| `csv/<Jahr>/` | eine lesbare CSV-Datei pro Tag (Zeit in UTC) | für immer |
+| `csv/<Jahr>/` | eine lesbare CSV-Datei pro Tag (Zeit in UTC); fehlt eine, wird sie bis zu 7 Tage später nachgeholt | für immer |
+
+Ist die Datenbank beim Backup nicht erreichbar, bricht es ab (Meldung im Log von `backup`): Es entsteht keine leere Datei und die vorhandenen Backups bleiben erhalten.
 
 **Hyper Backup:** den Ordner `docker/hofwatt-data/backup` sichern – **nicht** `hofwatt-data/victoriametrics`, denn die laufende Datenbank lässt sich so nicht konsistent kopieren.
 
@@ -144,7 +146,7 @@ Alles löschen und durch das Backup ersetzen (z. B. auf einer neuen NAS):
 
 ## Daten ohne die App nutzen
 
-Die Datenbank ist im Heimnetz unter `http://<NAS-IP>:8428` erreichbar (Port `VM_PORT`).
+Die Datenbank ist im Heimnetz unter `http://<NAS-IP>:8428` erreichbar (Port `VM_PORT`). Lesen geht ohne Passwort, Löschen nur mit dem Schlüssel `VM_DELETE_KEY` aus der `.env`.
 
 **Messreihen** (Tag `zaehler` = `z1` oder `z2`, alle Werte mit Wandlerfaktor, `*_roh` = Display-Werte):
 
@@ -184,6 +186,7 @@ Grafana (z. B. als eigener Container) → **Verbindungen → Datenquelle hinzuf�
 | `HOFWATT_DATA` | Ablage für Datenbank, Backups, MQTT (NAS: `/volume1/docker/hofwatt-data`) |
 | `APP_PORT`, `VM_PORT`, `MQTT_PORT` | Ports auf der NAS |
 | `MQTT_USER`, `MQTT_PASSWORD` | Zugang zum eigenen MQTT-Broker (Leseköpfe + Telegraf) |
+| `VM_DELETE_KEY` | Schlüssel zum Löschen in der Datenbank; legt `deploy.sh` selbst an |
 | `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` | Wandlerfaktoren |
 | `HOFWATT_MAX_KW` | größte mögliche Leistung; größere Sprünge im Zählerstand gelten als Lesefehler |
 | `HOFWATT_LEISTUNG_INVERTIERT` | Zähler mit umgekehrtem Vorzeichen bei der Leistung, z. B. `z2` |

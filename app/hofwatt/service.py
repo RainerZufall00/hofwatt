@@ -1,6 +1,7 @@
 """Auswertungen für die Oberfläche – Mengen immer als Differenz bereinigter Zählerstände."""
 
 import asyncio
+import bisect
 import time
 from datetime import date
 
@@ -11,11 +12,12 @@ from .vm import VM
 
 SERIES = (("z1", "bezug_kwh"), ("z1", "einspeisung_kwh"), ("z2", "bezug_kwh"), ("z2", "einspeisung_kwh"))
 COUNTERS = '{__name__=~"strom_(bezug|einspeisung)_kwh"}'
-LOOKBACK = 48 * 3600  # so weit vor dem Zeitraum wird gelesen, damit Lücken an der Grenze interpoliert werden können
+MARGIN = 48 * 3600  # so weit vor und nach dem Zeitraum wird gelesen, damit Lücken an den Grenzen interpoliert werden können
 STALE_AFTER = 300
 PREV_WORD = {"day": "gestern", "week": "Vorwoche", "month": "Vormonat", "year": "Vorjahr"}
 AKKU_STEP = 300
 AKKU_CACHE_SECONDS = 600
+FIRST_DATA_CACHE_SECONDS = 600  # nach einem Restore mit älteren Daten erscheinen diese spätestens dann
 
 
 def _add(*xs):
@@ -32,30 +34,32 @@ class Service:
         self.vm = vm
         self.s = settings
         self.clock = clock
-        self._first_data: int | None = None
+        self._first_data: tuple[float, int] | None = None
         self._akku: tuple[float, dict] | None = None
 
     def now(self) -> int:
         return int(self.clock())
 
     async def first_data(self) -> int | None:
-        if self._first_data is None:
-            res = await self.vm.instant(f"min(tfirst_over_time({COUNTERS}[36500d]))", self.now())
-            if res:
-                self._first_data = int(res[0][1])
-        return self._first_data
+        now = self.now()
+        if self._first_data is None or now - self._first_data[0] >= FIRST_DATA_CACHE_SECONDS:
+            res = await self.vm.instant(f"min(tfirst_over_time({COUNTERS}[36500d]))", now)
+            if not res:
+                return None
+            self._first_data = (now, int(res[0][1]))
+        return self._first_data[1]
 
     async def counters(self, start: int, end: int, step: int = 3600) -> dict[tuple, Counter]:
-        """Bereinigte Zählerstände auf dem Raster von (start − LOOKBACK) bis end, plus `end` selbst."""
-        grid_start = (start - LOOKBACK) // step * step
-        grid_end = end // step * step
+        """Bereinigte Zählerstände auf dem Raster von (start − MARGIN) bis (end + MARGIN, höchstens jetzt), plus `end` selbst."""
+        grid_start = (start - MARGIN) // step * step
+        grid_end = min(end + MARGIN, self.now()) // step * step
         times = list(range(grid_start, grid_end + 1, step))
         raw: dict[tuple, dict[int, float]] = {k: {} for k in SERIES}
         for metric, values in await self.vm.range(f"last_over_time({COUNTERS}[{step}s]) keep_metric_names", grid_start, grid_end, step):
             if _key(metric) in raw:
                 raw[_key(metric)].update(values)
-        if end != grid_end:
-            times.append(end)
+        if end % step:
+            bisect.insort(times, end)
             for metric, v in await self.vm.instant(f"last_over_time({COUNTERS}[15m]) keep_metric_names", end):
                 if _key(metric) in raw:
                     raw[_key(metric)][end] = v

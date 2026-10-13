@@ -83,6 +83,19 @@ def test_clean_meter_swap_offset():
     assert c.delta(0, 10800)[0] == 30
 
 
+def test_clean_small_upward_spike_does_not_block_following_values():
+    # 5-Minuten-Raster, 2 kW: ein Ausreißer von +15 kWh liegt unter max_kw × 5 Min und darf trotzdem nicht übernommen werden
+    times = [i * 300 for i in range(100)]
+    raw = {t: 1000 + 2 * t / 3600 for t in times}
+    raw[times[10]] += 15
+    raw[times[40]] += 15
+    raw[times[41]] += 15  # zwei Ausreißer hintereinander
+    c = clean(times, raw, max_kw=200)
+    assert c.at(times[10])[1] and not c.at(times[11])[1]
+    assert c.at(times[40])[1] and c.at(times[41])[1] and not c.at(times[42])[1]
+    assert abs(c.delta(times[9], times[10])[0] - 2 / 12) < 1e-6
+
+
 # ---------- Auswertung mit Fake-Datenbank ----------
 
 class FakeVM:
@@ -161,6 +174,27 @@ def test_overview_today_running_and_navigation():
     month = asyncio.run(svc.overview("month", date(2026, 10, 1)))
     assert abs(month["totals"]["voll"] - 10 * (72 + 11.7)) < 1
     assert month["compare"]["pct"] is None  # Vormonat ohne Daten
+
+
+def test_overview_gap_over_midnight_counts_in_both_days():
+    start = ts_of(date(2026, 10, 10))
+    gap = (ts_of(date(2026, 10, 12), 20), ts_of(date(2026, 10, 13), 3))
+    samples = make_samples(start, ts_of(date(2026, 10, 13), 12), gap=gap)
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ))
+    day = asyncio.run(svc.overview("day", date(2026, 10, 12)))
+    assert abs(day["totals"]["voll"] - 240) < 0.5
+    assert day["totals"]["estimated"]
+
+
+def test_first_data_is_refreshed_after_restore():
+    now = datetime(2026, 10, 13, 11, 42, tzinfo=TZ).timestamp()
+    clock = [now]
+    vm = FakeVM(make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 11)))
+    svc = Service(vm, load_settings({}), clock=lambda: clock[0])
+    assert asyncio.run(svc.first_data()) == ts_of(date(2026, 10, 10))
+    vm.samples = make_samples(ts_of(date(2026, 10, 1)), ts_of(date(2026, 10, 13), 11))  # Restore mit älteren Daten
+    clock[0] += 11 * 60
+    assert asyncio.run(svc.first_data()) == ts_of(date(2026, 10, 1))
 
 
 def test_overview_reader_offline_keeps_totals():

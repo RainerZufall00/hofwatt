@@ -4,13 +4,16 @@ Regeln (siehe KONZEPT.md):
 - Werte ≤ 0 sind Lesefehler.
 - Ein Zählerstand fällt nie. Rückgänge werden ignoriert (Zählertausch wird vorher per Offset ausgeglichen).
 - Ein Sprung nach oben, der schneller wäre als `max_kw`, ist ein Lesefehler.
+- Ein Wert, unter dem die Mehrheit der nächsten Werte liegt, ist ein Lesefehler (Ausreißer nach oben).
 - Fehlende Werte zwischen zwei gültigen werden linear interpoliert und als geschätzt markiert.
 - Vor dem ersten und nach dem letzten gültigen Wert gibt es keinen Wert (None).
 """
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 
 TOLERANCE_KWH = 0.5
+LOOK_AHEAD = 3  # so viele folgende Werte werden zur Prüfung eines Werts herangezogen
 
 
 @dataclass
@@ -29,13 +32,14 @@ class Counter:
         v0, e0 = self.at(t0)
         v1, e1 = self.at(t1)
         if v0 is None or v1 is None:
-            inside = [t for t in self._known() if t0 <= t <= t1]
-            if not inside:
+            known = self._known()
+            lo, hi = bisect_left(known, t0), bisect_right(known, t1)
+            if lo == hi:
                 return None, False
             if v0 is None:
-                v0, e0 = self.at(inside[0])
+                v0, e0 = self.at(known[lo])
             if v1 is None:
-                v1, e1 = self.at(inside[-1])
+                v1, e1 = self.at(known[hi - 1])
         return max(0.0, v1 - v0), e0 or e1
 
     def _known(self) -> list[int]:
@@ -60,16 +64,19 @@ def clean(times: list[int], raw: dict[int, float], max_kw: float, offsets: list[
             vals.append(None)
 
     accepted: list[float | None] = [None] * len(times)
+    present = [i for i, v in enumerate(vals) if v is not None]
     last_i = None
-    for i, v in enumerate(vals):
-        if v is None:
-            continue
+    for k, i in enumerate(present):
+        v = vals[i]
+        following = present[k + 1:k + 1 + LOOK_AHEAD]
         if last_i is None:
             # erster Wert: nur übernehmen, wenn einer der nächsten Werte dazu passt (sonst ist er selbst ein Ausreißer)
-            following = [j for j in range(i + 1, len(vals)) if vals[j] is not None][:3]
             if following and not any(_plausible(v, times[i], vals[j], times[j], max_kw) for j in following):
                 continue
         elif not _plausible(accepted[last_i], times[last_i], v, times[i], max_kw):
+            continue
+        # Ein Ausreißer nach oben würde sonst alle echten Werte verdrängen, bis der Zähler ihn eingeholt hat
+        if 2 * sum(vals[j] < v for j in following) > len(following):
             continue
         accepted[i] = v
         last_i = i
