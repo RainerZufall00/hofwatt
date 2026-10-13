@@ -69,6 +69,7 @@ Offen gehalten für später: `strom_erzeugung_kwh{anlage="…"}` (falls die PV-E
 - **Rückgänge** im Zählerstand werden ignoriert (Delta = 0, weiter vom bisherigen Maximum).
 - **Zählertausch** wird explizit konfiguriert (Datum + alter Endstand), keine Heuristik.
 - **Datenlücken** an Grenzen: linear interpolieren, betroffene Balken markieren („enthält Schätzung“).
+- Beginnt die Messung mitten im Zeitraum (oder ist der Lesekopf gerade offline), zählt der vorhandene Teil. Der %-Vergleich erscheint nur, wenn der Vorzeitraum vollständig gemessen ist.
 - **Netzbezug gesamt** = Bezug Z1 + Bezug Z2 (Z2 = Standby der Wechselrichter), aufgeschlüsselt anzeigen.
 - **Hof-Verbrauch** ist nicht berechenbar (PV-Erzeugung der Eigenverbrauchsanlage unbekannt). Gezeigt wird nur Messbares: **Nachtverbrauch / Grundlast** (nachts gilt Verbrauch = Bezug).
 - **Vergleich zum Vorzeitraum** bei laufendem Zeitraum über die **gleiche Spanne** (heute bis 11 Uhr vs. gestern bis 11 Uhr).
@@ -79,15 +80,22 @@ Offen gehalten für später: `strom_erzeugung_kwh{anlage="…"}` (falls die PV-E
 Design: **Entwurf A „Klar“** (`docs/mockups/a-klar.html`).
 
 
-- Python/FastAPI-Backend + statisches Vanilla-JS-Frontend, Chart-Bibliothek im Image (kein CDN).
+- Python/FastAPI-Backend + statisches Vanilla-JS-Frontend; Diagramme als eigenes SVG (keine Chart-Bibliothek, kein CDN).
 - Deutsch, hell, ruhig, große Schrift und Touch-Ziele, handytauglich.
 - Zugriff: Hof-LAN und vorhandenes VPN, **kein Login**.
 - Code-Bezeichner englisch; UI, README, Metriknamen deutsch.
 
+### Nutzung als App (PWA)
+
+- Hauptsächlich auf **Handy (vor allem iPhone) und Tablet** als App auf dem Startbildschirm: Manifest, Icons, Service Worker, Vollbild, Ränder für Notch/Home-Indikator.
+- Handy: Navigation (Übersicht / Akku) als Leiste unten, Zeitraum-Steuerung bleibt beim Scrollen oben, Wischen blättert. Tablet/PC: Reiter oben.
+- Zugriff vorerst per **HTTP** im LAN/VPN (iPhone: Vollbild-App; Android: Lesezeichen). HTTPS über DSM-Reverse-Proxy kann später nachgerüstet werden (README).
+
 ### Übersicht
 
 - Kopf: „Hofwatt“, „Zuletzt aktualisiert vor X s“, Live-Box (Einspeisung / Bezug in kW).
-- Zeitraum: Tag | Woche | Monat | Jahr, ◀ Label ▶ (rechts in der Gegenwart deaktiviert; links bis zum ersten Datenpunkt).
+- Zeitraum: Tag | Woche | Monat | Jahr, ◀ Label ▶ (rechts in der Gegenwart deaktiviert; links bis zum ersten Datenpunkt), Button **„Heute“** außerhalb des aktuellen Zeitraums.
+- **Kalender** (Tipp aufs Datum): Monatsraster, jeder Tag mit eingespeisten kWh und Farbintensität; Tipp öffnet die Tagesansicht.
 - Kacheln: **Eingespeist gesamt** (+ % zum Vorzeitraum), Volleinspeisung (Z2), Überschuss (Z1), Netzbezug (Z1 + Z2).
 - Gestapeltes Balkendiagramm: Einspeisung nach oben, Bezug nach unten; Tag → Stunden, Woche/Monat → Tage, Jahr → Monate; Tipp auf Balken zeigt Werte.
 - Zählerstände beider Zähler (mit Hinweis auf Faktor).
@@ -106,7 +114,7 @@ Design: **Entwurf A „Klar“** (`docs/mockups/a-klar.html`).
 - Repo: privates GitHub; NAS liest per **Deploy-Key**.
 - Pfade auf der NAS: Repo `/volume1/docker/hofwatt`, Daten `/volume1/docker/hofwatt-data`, `.env` nur auf der NAS.
 - `./deploy.sh [commit]`: `git pull --ff-only` (oder Checkout) → `docker compose build` → `up -d` → Health-Check → alte Images aufräumen. Nur CLI, kein Container-Manager-Projekt.
-- Backup: `backup`-Container nachts; Hyper Backup sichert den Backup-Ordner (nicht den laufenden DB-Ordner). `restore.sh` spielt ein Backup zurück.
+- Backup: `backup`-Container nachts – verlustfreier Voll-Export (14 täglich / 12 monatlich) + CSV pro Tag (dauerhaft). Hyper Backup sichert den Backup-Ordner (nicht den laufenden DB-Ordner). `restore.sh` spielt ein Backup zurück (lokal getestet: löschen → wiederherstellen → Summen identisch).
 
 ## Entwicklung
 

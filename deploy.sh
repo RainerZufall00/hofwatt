@@ -1,0 +1,57 @@
+#!/bin/bash
+# Hofwatt auf der NAS installieren bzw. aktualisieren.
+#
+#   ./deploy.sh            neuesten Stand von GitHub (Branch main) holen, bauen, starten
+#   ./deploy.sh <commit>   bestimmten Stand ausrollen (z. B. zum Zurückrollen: ./deploy.sh a1b2c3d)
+#
+# Läuft per SSH auf der Synology im Repo-Ordner (z. B. /volume1/docker/hofwatt).
+set -euo pipefail
+cd "$(dirname "$0")"
+
+say() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
+fail() { printf '\n\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+
+[ -f .env ] || fail ".env fehlt. Vorlage kopieren und anpassen: cp .env.example .env"
+env_get() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
+DATA=$(env_get HOFWATT_DATA); DATA=${DATA:-./data}
+APP_PORT=$(env_get APP_PORT); APP_PORT=${APP_PORT:-8080}
+VM_PORT=$(env_get VM_PORT); VM_PORT=${VM_PORT:-8428}
+grep -q '^MQTT_PASSWORD=bitte-aendern' .env && fail "Bitte zuerst MQTT_PASSWORD in der .env ändern."
+
+# Docker auf der Synology braucht meist sudo; Compose heißt je nach Version „docker compose“ oder „docker-compose“
+SUDO=""; docker info >/dev/null 2>&1 || SUDO="sudo"
+if $SUDO docker compose version >/dev/null 2>&1; then COMPOSE="$SUDO docker compose"; else COMPOSE="$SUDO docker-compose"; fi
+
+say "Code aktualisieren"
+git fetch --quiet origin
+if [ -n "${1:-}" ]; then
+  git checkout --quiet --detach "$1"
+else
+  git checkout --quiet main
+  git pull --ff-only --quiet origin main
+fi
+echo "Stand: $(git log -1 --format='%h – %s (%cd)' --date=short)"
+
+say "Datenordner prüfen ($DATA)"
+mkdir -p "$DATA/victoriametrics" "$DATA/mosquitto" "$DATA/backup"
+
+say "Images bauen"
+$COMPOSE build --pull
+
+say "Dienste starten"
+$COMPOSE up -d --remove-orphans
+
+say "Warten, bis alles läuft"
+ok=""
+for _ in $(seq 1 30); do
+  if curl -fsS "http://localhost:$VM_PORT/health" >/dev/null 2>&1 && curl -fsS "http://localhost:$APP_PORT/healthz" >/dev/null 2>&1; then ok=1; break; fi
+  sleep 2
+done
+$COMPOSE ps
+[ -n "$ok" ] || fail "App oder Datenbank antworten nicht. Logs ansehen: $COMPOSE logs --tail 50"
+
+say "Alte Images aufräumen"
+$SUDO docker image prune -f >/dev/null
+
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+printf '\n\033[32m✓ Hofwatt läuft: http://%s:%s\033[0m\n' "${IP:-<NAS-IP>}" "$APP_PORT"

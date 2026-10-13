@@ -30,6 +30,7 @@ class Period:
     end: int
     label: str
     buckets: list[Bucket] = field(default_factory=list)
+    label_short: str = ""  # fürs Handy
 
 
 def ts_of(d: date, hour: int = 0) -> int:
@@ -71,6 +72,7 @@ def period(unit: str, anchor: date, today: date | None = None) -> Period:
         if today is not None:
             prefix = "Heute · " if anchor == today else "Gestern · " if anchor == today - timedelta(days=1) else ""
         label = f"{prefix}{WEEKDAYS[anchor.weekday()]}, {anchor.day}. {MONTHS[anchor.month - 1]} {anchor.year}"
+        short = f"{prefix}{WEEKDAYS_SHORT[anchor.weekday()]}, {anchor:%d.%m.}" + ("" if today and anchor.year == today.year else f"{anchor:%Y}")
     elif unit == "week":
         monday = anchor - timedelta(days=anchor.weekday())
         start, end = ts_of(monday), ts_of(monday + timedelta(days=7))
@@ -80,6 +82,7 @@ def period(unit: str, anchor: date, today: date | None = None) -> Period:
             buckets.append(Bucket(ts_of(d), ts_of(d + timedelta(days=1)), f"{WEEKDAYS[i]}, {d.day}. {MONTHS[d.month - 1]}", WEEKDAYS_SHORT[i], True))
         sunday = monday + timedelta(days=6)
         label = f"KW {monday.isocalendar().week} · {monday:%d.%m.} – {sunday:%d.%m.%Y}"
+        short = f"KW {monday.isocalendar().week} · {monday:%d.%m.}–{sunday:%d.%m.%y}"
     elif unit == "month":
         first = anchor.replace(day=1)
         days = calendar.monthrange(first.year, first.month)[1]
@@ -88,7 +91,7 @@ def period(unit: str, anchor: date, today: date | None = None) -> Period:
         for day in range(1, days + 1):
             d = first.replace(day=day)
             buckets.append(Bucket(ts_of(d), ts_of(d + timedelta(days=1)), f"{WEEKDAYS[d.weekday()]}, {day}. {MONTHS[d.month - 1]}", str(day), day == 1 or day % 5 == 0))
-        label = f"{MONTHS[first.month - 1]} {first.year}"
+        label = short = f"{MONTHS[first.month - 1]} {first.year}"
     elif unit == "year":
         first = date(anchor.year, 1, 1)
         start, end = ts_of(first), ts_of(date(anchor.year + 1, 1, 1))
@@ -96,10 +99,10 @@ def period(unit: str, anchor: date, today: date | None = None) -> Period:
             Bucket(ts_of(date(anchor.year, m, 1)), ts_of(_add_months(date(anchor.year, m, 1), 1)), f"{MONTHS[m - 1]} {anchor.year}", MONTHS_SHORT[m - 1], True)
             for m in range(1, 13)
         ]
-        label = f"Jahr {anchor.year}"
+        label = short = f"Jahr {anchor.year}"
     else:
         raise ValueError(f"unbekannter Zeitraum: {unit}")
-    return Period(unit, anchor, start, end, label, buckets)
+    return Period(unit, anchor, start, end, label, buckets, short)
 
 
 def same_span_end(unit: str, prev: Period, now: int) -> int:

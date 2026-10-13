@@ -37,7 +37,7 @@ mkdir -p "$DIR/csv/$year"
 csv="$DIR/csv/$year/hofwatt-$yesterday.csv.gz"
 if [ ! -f "$csv" ]; then
   {
-    echo "metrik,zaehler,zeit,wert"
+    echo "metrik,zaehler,zeit_utc,wert"
     curl -fsS --get "$VM_URL/api/v1/export/csv" \
       --data-urlencode "match[]=$MATCH" \
       --data-urlencode "format=__name__,zaehler,__timestamp__:rfc3339,__value__" \

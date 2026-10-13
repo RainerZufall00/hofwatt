@@ -22,6 +22,9 @@ def test_period_labels():
     assert period("day", date(2026, 10, 13), today=date(2026, 10, 13)).label == "Heute · Dienstag, 13. Oktober 2026"
     assert period("day", date(2026, 10, 12), today=date(2026, 10, 13)).label == "Gestern · Montag, 12. Oktober 2026"
     assert period("week", date(2026, 10, 14)).label == "KW 42 · 12.10. – 18.10.2026"
+    assert period("week", date(2026, 10, 14)).label_short == "KW 42 · 12.10.–18.10.26"
+    assert period("day", date(2026, 10, 13), today=date(2026, 10, 13)).label_short == "Heute · Di, 13.10."
+    assert period("day", date(2025, 10, 13), today=date(2026, 10, 13)).label_short == "Mo, 13.10.2025"
     assert period("month", date(2026, 2, 10)).label == "Februar 2026"
     assert len(period("month", date(2028, 2, 10)).buckets) == 29
     assert period("year", date(2026, 5, 5)).label == "Jahr 2026"
@@ -69,7 +72,10 @@ def test_clean_rejects_spike_as_first_value():
 def test_clean_leading_and_trailing_unknown():
     c = clean(T[:5], {3600: 110, 7200: 120}, max_kw=200)
     assert c.at(0)[0] is None and c.at(14400)[0] is None
-    assert c.delta(0, 7200)[0] is None
+    # Datenbeginn bzw. -ende innerhalb des Zeitraums: es zählt der vorhandene Teil
+    assert c.delta(0, 7200)[0] == 10
+    assert c.delta(0, 14400)[0] == 10
+    assert c.delta(10800, 14400)[0] is None
 
 
 def test_clean_meter_swap_offset():
@@ -151,6 +157,19 @@ def test_overview_today_running_and_navigation():
     assert "bis 11:42 Uhr" in res["compare"]["text"]
     first = asyncio.run(svc.overview("day", date(2026, 10, 10)))
     assert first["prev_date"] is None
+    # Monat, in dem die Daten erst am 10. beginnen: Summe ab Datenbeginn
+    month = asyncio.run(svc.overview("month", date(2026, 10, 1)))
+    assert abs(month["totals"]["voll"] - 10 * (72 + 11.7)) < 1
+    assert month["compare"]["pct"] is None  # Vormonat ohne Daten
+
+
+def test_overview_reader_offline_keeps_totals():
+    start = ts_of(date(2026, 10, 12))
+    samples = make_samples(start, ts_of(date(2026, 10, 13), 9))  # seit 9 Uhr keine Daten mehr
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ))
+    res = asyncio.run(svc.overview("day", date(2026, 10, 13)))
+    assert abs(res["totals"]["voll"] - 90) < 0.5
+    assert res["buckets"][10]["nodata"]
 
 
 def test_overview_dst_day_totals():

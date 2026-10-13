@@ -124,7 +124,8 @@ class Service:
 
         cur, before = self.totals(c, p.start, end), self.totals(pc, prev.start, cmp_end)
         pct = None
-        if cur["einspeisung"] is not None and before["einspeisung"] and before["einspeisung"] > 0.5:
+        prev_complete = first is not None and first <= prev.start  # nur mit vollständig gemessenem Vorzeitraum vergleichen
+        if prev_complete and cur["einspeisung"] is not None and before["einspeisung"] and before["einspeisung"] > 0.5:
             pct = (cur["einspeisung"] / before["einspeisung"] - 1) * 100
         if pct is None:
             text = "kein Vergleich möglich (keine Daten im Vorzeitraum)"
@@ -138,6 +139,7 @@ class Service:
             "unit": unit,
             "date": anchor.isoformat(),
             "label": p.label,
+            "label_short": p.label_short,
             "running": running,
             "prev_date": prev.anchor.isoformat() if first is not None and prev.end > first else None,
             "next_date": nxt.isoformat() if period(unit, nxt).start <= now else None,

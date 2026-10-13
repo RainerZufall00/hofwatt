@@ -30,6 +30,14 @@ app = FastAPI(title="Hofwatt", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
+@app.middleware("http")
+async def no_stale_files(request: Request, call_next):
+    # Nach einem Update sollen Handy und Tablet sofort die neue Version laden (Revalidierung per ETag)
+    response = await call_next(request)
+    response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
 @app.exception_handler(VMError)
 async def vm_unavailable(request: Request, exc: VMError):
     return JSONResponse({"detail": "Die Datenbank ist gerade nicht erreichbar."}, status_code=503)

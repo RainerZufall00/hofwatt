@@ -2,10 +2,17 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f5f4ef">
+<meta name="description" content="Einspeisung, Netzbezug und Akku-Rechner für den Hof">
 <title>Hofwatt</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='5' fill='%23e5a92a'/><g stroke='%23e5a92a' stroke-width='2'><path d='M12 1v4M12 19v4M1 12h4M19 12h4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M4.2 19.8 7 17M17 7l2.8-2.8'/></g></svg>">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hofwatt">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,14 +25,19 @@
     </div>
   </header>
   <div class="banner" id="banner" hidden></div>
-  <nav class="tabs"><button data-view="uebersicht">Übersicht</button><button data-view="akku">Lohnt sich ein Akku?</button></nav>
+  <nav class="tabs" aria-label="Ansicht"><button data-view="uebersicht">Übersicht</button><button data-view="akku">Lohnt sich ein Akku?</button></nav>
 
   <section data-pane="uebersicht">
     <div class="controls">
       <div class="seg" role="group" aria-label="Zeitraum">
         <button data-unit="day">Tag</button><button data-unit="week">Woche</button><button data-unit="month">Monat</button><button data-unit="year">Jahr</button>
       </div>
-      <div class="pnav"><button data-nav="prev" aria-label="Zurück">◀</button><span id="period-label">&nbsp;</span><button data-nav="next" aria-label="Weiter">▶</button></div>
+      <div class="pnav">
+        <button data-nav="prev" aria-label="Zurück">◀</button>
+        <button id="period-label" class="plabel" aria-label="Kalender öffnen"><span class="long">&nbsp;</span><span class="short"></span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        <button data-nav="next" aria-label="Weiter">▶</button>
+        <button data-nav="today" class="today" hidden>Heute</button>
+      </div>
     </div>
 
     <div class="tiles">
@@ -62,6 +74,21 @@
 
   <section data-pane="akku" hidden><div id="akku"></div></section>
 </div>
+<dialog id="cal" class="cal" aria-label="Kalender">
+  <div class="cal-head">
+    <button data-cal="prev" aria-label="Vorheriger Monat">◀</button>
+    <select id="cal-month" aria-label="Monat wählen"></select>
+    <button data-cal="next" aria-label="Nächster Monat">▶</button>
+    <button data-cal="close" class="cal-close" aria-label="Schließen">✕</button>
+  </div>
+  <div class="cal-wd"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div>
+  <div class="cal-grid" id="cal-grid"></div>
+  <div class="cal-foot"><span>Zahl = eingespeiste kWh · je dunkler, desto mehr</span><button data-cal="today">Heute</button></div>
+</dialog>
+<nav class="bottombar" aria-label="Ansicht">
+  <button data-view="uebersicht"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Übersicht</span></button>
+  <button data-view="akku"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="16" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M21 10.5v3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M11.5 9 9 12.5h3L10.5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Akku</span></button>
+</nav>
 <script src="app.js"></script>
 <script src="akku.js"></script>
 </body>

@@ -16,7 +16,8 @@ const HW = (() => {
   const timeStr = ts => new Date(ts * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' });
 
   async function api(path) {
-    const r = await fetch(path);
+    let r;
+    try { r = await fetch(path); } catch { throw new Error('Keine Verbindung zu Hofwatt – WLAN oder VPN prüfen.'); }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Fehler ${r.status}`);
     return r.json();
   }
@@ -87,9 +88,9 @@ const HW = (() => {
   const big = kwh => { const e = HW.energy(kwh); return e.u ? `${e.v}<small>${e.u}</small>` : e.v; };
   let loadSeq = 0;
 
-  async function load() {
+  async function load(quiet = false) { // quiet: Aktualisierung im Hintergrund, ohne Ausgrauen
     const seq = ++loadSeq;
-    document.body.classList.add('loading');
+    if (!quiet) document.body.classList.add('loading');
     try {
       const q = new URLSearchParams({ unit: st.unit, ...(st.date ? { date: st.date } : {}) });
       const data = await HW.api(`/api/overview?${q}`);
@@ -98,7 +99,7 @@ const HW = (() => {
       render();
       hideBanner('overview');
     } catch (e) {
-      showBanner('overview', `Daten konnten nicht geladen werden: ${e.message}`);
+      showBanner('overview', e.message);
     } finally {
       if (seq === loadSeq) document.body.classList.remove('loading');
     }
@@ -110,7 +111,9 @@ const HW = (() => {
     document.querySelectorAll('[data-unit]').forEach(b => { const on = b.dataset.unit === st.unit; b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', on); });
     document.querySelector('[data-nav=prev]').disabled = !d.prev_date;
     document.querySelector('[data-nav=next]').disabled = !d.next_date;
-    $('period-label').textContent = d.label;
+    document.querySelector('[data-nav=today]').hidden = d.running;
+    $('period-label').querySelector('.long').textContent = d.label;
+    $('period-label').querySelector('.short').textContent = d.label_short;
     const t = d.totals;
     $('t-ein').innerHTML = big(t.einspeisung);
     $('t-voll').innerHTML = big(t.voll);
@@ -174,7 +177,7 @@ const HW = (() => {
       } else hideBanner('live');
       tickAgo();
     } catch (e) {
-      showBanner('live', `Live-Werte nicht erreichbar: ${e.message}`);
+      if (!banners.overview) showBanner('live', e.message);
     }
   }
   function tickAgo() {
@@ -204,16 +207,101 @@ const HW = (() => {
     const u = e.target.closest('[data-unit]');
     if (u) { st.unit = u.dataset.unit; st.selected = null; load(); return; }
     const n = e.target.closest('[data-nav]');
-    if (n && !n.disabled && st.data) { st.date = n.dataset.nav === 'next' ? st.data.next_date : st.data.prev_date; st.selected = null; load(); return; }
+    if (n && !n.disabled && st.data) {
+      st.date = n.dataset.nav === 'today' ? null : n.dataset.nav === 'next' ? st.data.next_date : st.data.prev_date;
+      st.selected = null; load(); return;
+    }
     const v = e.target.closest('[data-view]');
     if (v) { setView(v.dataset.view); window.scrollTo(0, 0); }
   });
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(renderChart, 100); });
 
+  // ---------- Kalender: Monatsübersicht, Tipp auf einen Tag öffnet die Tagesansicht ----------
+  const cal = $('cal'), calGrid = $('cal-grid'), calSel = $('cal-month'), calCache = new Map();
+  const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const berlinDate = ts => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date(ts * 1000));
+  const todayStr = () => berlinDate(Date.now() / 1000 - st.clockSkew);
+  const pad = n => String(n).padStart(2, '0');
+  let calYM = null;
+
+  function calMonths() {
+    const [ty, tm] = todayStr().split('-').map(Number);
+    const [fy, fm] = (st.data && st.data.first_data ? berlinDate(st.data.first_data) : todayStr()).split('-').map(Number);
+    const out = [];
+    for (let y = ty, m = tm; y > fy || (y === fy && m >= fm); m === 1 ? (y--, m = 12) : m--) out.push(`${y}-${pad(m)}`);
+    return out; // neuester zuerst
+  }
+  function openCal() {
+    const [y, m] = (st.date || todayStr()).split('-').map(Number);
+    const months = calMonths();
+    calSel.innerHTML = months.map(k => { const [yy, mm] = k.split('-').map(Number); return `<option value="${k}">${MONTHS[mm - 1]} ${yy}</option>`; }).join('');
+    calYM = months.includes(`${y}-${pad(m)}`) ? `${y}-${pad(m)}` : months[0];
+    cal.showModal();
+    renderCal();
+  }
+  async function renderCal() {
+    const key = calYM, months = calMonths(), i = months.indexOf(key);
+    calSel.value = key;
+    cal.querySelector('[data-cal=next]').disabled = i <= 0;
+    cal.querySelector('[data-cal=prev]').disabled = i >= months.length - 1;
+    const [y, m] = key.split('-').map(Number);
+    const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+    const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const blank = '<span></span>'.repeat(lead);
+    if (!calCache.has(key)) calGrid.innerHTML = blank + Array.from({ length: days }, (_, d) => `<button class="cal-day" disabled><b>${d + 1}</b></button>`).join('');
+    let d = calCache.get(key);
+    if (!d) {
+      try { d = await HW.api(`/api/overview?unit=month&date=${key}-01`); } catch (e) { calGrid.innerHTML = `<p class="hint">${e.message}</p>`; return; }
+      if (!d.running) calCache.set(key, d);
+    }
+    if (calYM !== key) return;
+    const vals = d.buckets.map(b => (b.voll || 0) + (b.ueber || 0));
+    const max = Math.max(1, ...vals), today = todayStr();
+    calGrid.innerHTML = blank + d.buckets.map((b, i) => {
+      const date = `${key}-${pad(i + 1)}`, off = b.future || b.nodata, v = vals[i];
+      const cls = ['cal-day', date === today ? 'is-today' : '', st.unit === 'day' && date === st.date ? 'is-selected' : ''].join(' ');
+      const bg = off ? '' : ` style="background:rgba(42,90,160,${(0.06 + 0.5 * v / max).toFixed(3)})"`;
+      return `<button class="${cls}" data-date="${date}"${off ? ' disabled' : ''}${bg} aria-label="${b.label}${off ? '' : `: ${HW.energyStr(v)} eingespeist`}"><b>${i + 1}</b>${off ? '' : `<small>${HW.num(v)}</small>`}</button>`;
+    }).join('');
+  }
+  $('period-label').addEventListener('click', openCal);
+  calSel.addEventListener('change', () => { calYM = calSel.value; renderCal(); });
+  cal.addEventListener('click', e => {
+    if (e.target === cal) { // Tipp auf den abgedunkelten Hintergrund (außerhalb des Kalenders) schließt
+      const r = cal.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) cal.close();
+      return;
+    }
+    const day = e.target.closest('[data-date]');
+    if (day && !day.disabled) { st.unit = 'day'; st.date = day.dataset.date; st.selected = null; cal.close(); load(); return; }
+    const b = e.target.closest('[data-cal]');
+    if (!b || b.disabled) return;
+    const months = calMonths(), i = months.indexOf(calYM);
+    if (b.dataset.cal === 'close') cal.close();
+    else if (b.dataset.cal === 'today') { st.unit = 'day'; st.date = null; st.selected = null; cal.close(); load(); }
+    else { calYM = months[b.dataset.cal === 'prev' ? i + 1 : i - 1]; renderCal(); }
+  });
+
+  // Wischen nach links/rechts blättert durch die Zeiträume (Handy/Tablet)
+  let touch = null;
+  const pane = document.querySelector('[data-pane=uebersicht]');
+  pane.addEventListener('touchstart', e => { const t = e.touches[0]; touch = { x: t.clientX, y: t.clientY, at: Date.now() }; }, { passive: true });
+  pane.addEventListener('touchend', e => {
+    if (!touch || !st.data) return;
+    const t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+    const quick = Date.now() - touch.at < 600;
+    touch = null;
+    if (!quick || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    const target = dx < 0 ? st.data.next_date : st.data.prev_date;
+    if (target) { st.date = target; st.selected = null; load(); }
+  }, { passive: true });
+
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
   // erst starten, wenn auch akku.js geladen ist
   document.addEventListener('DOMContentLoaded', () => { setView(st.view); load(); loadLive(); });
   setInterval(loadLive, 10000);
   setInterval(tickAgo, 1000);
-  setInterval(() => { if (st.view === 'uebersicht' && st.data && st.data.running && !document.hidden) load(); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadLive(); if (st.data && st.data.running) load(); } });
+  setInterval(() => { if (st.view === 'uebersicht' && st.data && st.data.running && !document.hidden && !cal.open) load(true); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadLive(); if (st.data && st.data.running) load(true); } });
 })();

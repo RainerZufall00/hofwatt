@@ -22,6 +22,7 @@ services:
     command:
       - >-
         mosquitto_passwd -c -b /mosquitto/passwd "$$MQTT_USER" "$$MQTT_PASSWORD" &&
+        chown -R mosquitto:mosquitto /mosquitto/data &&
         chown mosquitto:mosquitto /mosquitto/passwd && chmod 0600 /mosquitto/passwd &&
         exec /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf
     ports:
@@ -53,6 +54,7 @@ services:
       - -retentionPeriod=100y
       - -httpListenAddr=:8428
       - -search.latencyOffset=5s  # neueste Werte schneller sichtbar (nur ein Schreiber: Telegraf)
+      - -dedup.minScrapeInterval=1ms  # gleiche Zeitstempel nur einmal speichern (sicherer Restore)
     ports:
       - "${VM_PORT:-8428}:8428"
     volumes:

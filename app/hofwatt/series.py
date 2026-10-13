@@ -24,11 +24,24 @@ class Counter:
         return self.values.get(ts), self.estimated.get(ts, False)
 
     def delta(self, t0: int, t1: int) -> tuple[float | None, bool]:
+        """Menge zwischen t0 und t1. Fehlt ein Rand (Datenbeginn im Zeitraum, Lesekopf gerade offline),
+        zählt der erste bzw. letzte vorhandene Stand innerhalb des Zeitraums."""
         v0, e0 = self.at(t0)
         v1, e1 = self.at(t1)
         if v0 is None or v1 is None:
-            return None, False
+            inside = [t for t in self._known() if t0 <= t <= t1]
+            if not inside:
+                return None, False
+            if v0 is None:
+                v0, e0 = self.at(inside[0])
+            if v1 is None:
+                v1, e1 = self.at(inside[-1])
         return max(0.0, v1 - v0), e0 or e1
+
+    def _known(self) -> list[int]:
+        if not hasattr(self, "_sorted"):
+            self._sorted = sorted(t for t, v in self.values.items() if v is not None)
+        return self._sorted
 
 
 def _plausible(v0: float, t0: int, v1: float, t1: int, max_kw: float) -> bool:
