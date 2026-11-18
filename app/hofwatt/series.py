@@ -11,6 +11,7 @@ Regeln (siehe KONZEPT.md):
 
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
+from functools import cached_property
 
 TOLERANCE_KWH = 0.5
 LOOK_AHEAD = 3  # so viele folgende Werte werden zur Prüfung eines Werts herangezogen
@@ -32,7 +33,7 @@ class Counter:
         v0, e0 = self.at(t0)
         v1, e1 = self.at(t1)
         if v0 is None or v1 is None:
-            known = self._known()
+            known = self._known
             lo, hi = bisect_left(known, t0), bisect_right(known, t1)
             if lo == hi:
                 return None, False
@@ -42,10 +43,9 @@ class Counter:
                 v1, e1 = self.at(known[hi - 1])
         return max(0.0, v1 - v0), e0 or e1
 
+    @cached_property
     def _known(self) -> list[int]:
-        if not hasattr(self, "_sorted"):
-            self._sorted = sorted(t for t, v in self.values.items() if v is not None)
-        return self._sorted
+        return sorted(t for t, v in self.values.items() if v is not None)
 
 
 def _plausible(v0: float, t0: int, v1: float, t1: int, max_kw: float) -> bool:

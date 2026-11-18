@@ -3,7 +3,7 @@
 import asyncio
 import bisect
 import time
-from datetime import date
+from datetime import date, timedelta
 
 from .config import Settings
 from .periods import Period, local, period, same_span_end, shift, ts_of
@@ -94,7 +94,7 @@ class Service:
                 if e is not None:
                     energy += e
                     hours += (t4 - t0) / 3600
-            d = date.fromordinal(d.toordinal() + 1)
+            d += timedelta(days=1)
         return energy / hours if hours else None
 
     async def overview(self, unit: str, anchor: date) -> dict:

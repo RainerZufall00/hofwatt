@@ -14,9 +14,9 @@ def _key(metric: dict) -> tuple:
 
 
 class VM:
-    def __init__(self, url: str, client: httpx.AsyncClient | None = None):
+    def __init__(self, url: str, client: httpx.AsyncClient):
         self.url = url
-        self.client = client or httpx.AsyncClient(timeout=30)
+        self.client = client
 
     async def _get(self, path: str, params: dict) -> list[dict]:
         try:
