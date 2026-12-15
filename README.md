@@ -15,6 +15,7 @@ Hichi-Lesekopf Z2 ─┘                                                  └─
 | `app/` | Web-App (Python/FastAPI + HTML/JS), Tests |
 | `telegraf/`, `mosquitto/` | Konfiguration der Datenkette |
 | `tasmota/` | Scripts und Anleitung für die Leseköpfe |
+| `ZAEHLERWECHSEL.md` | Anleitung: Faktor ändern, Zähler- oder Wandlertausch |
 | `backup/` | Backup-Dienst |
 | `simulator/` | Testdaten für die Entwicklung |
 | `docs/mockups/` | Designentwürfe aus der Konzeptphase (Archiv, wird nicht mehr gepflegt) |
@@ -62,7 +63,7 @@ cd /volume1/docker/hofwatt && cp .env.example .env && vi .env
 In der `.env` mindestens anpassen:
 
 - `MQTT_PASSWORD` – eigenes Passwort (brauchen auch die Leseköpfe)
-- `HOFWATT_FAKTOR_Z2` – Wandlerfaktor von Zähler 2, sobald bekannt (lässt sich später jederzeit korrigieren, siehe „Wandlerfaktor und Zählertausch“)
+- `HOFWATT_FAKTOR_Z2` – Wandlerfaktor von Zähler 2, sobald bekannt (lässt sich später jederzeit korrigieren, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md))
 - `HOFWATT_STROMPREIS_CT`, `HOFWATT_EINSPEISEVERGUETUNG_CT` – eure Tarife (Vorgaben für den Akku-Rechner)
 - Ports, falls 8080, 8428 oder 1883 auf der NAS schon belegt sind
 
@@ -98,36 +99,9 @@ Die Messdaten bleiben dabei immer unberührt – sie liegen getrennt in `hofwatt
 
 ## Wandlerfaktor und Zählertausch
 
-Gespeichert werden immer die **Display-Werte** der Zähler. Den Wandlerfaktor rechnet die App erst beim Anzeigen ein. Deshalb lässt sich alles nachträglich richtigstellen. Nach jeder Änderung in der `.env`: `./deploy.sh`.
+Faktor falsch eingetragen, Zähler oder Wandler getauscht? → **[ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)**: Schritt-für-Schritt-Anleitung mit Checklisten, Beispielen für die `.env` und Hilfe bei Fehlern.
 
-### Faktor war falsch eingetragen
-
-`HOFWATT_FAKTOR_Z1` bzw. `HOFWATT_FAKTOR_Z2` in der `.env` korrigieren, `./deploy.sh` – fertig. Die App zeigt danach **alle** Daten, auch die alten, mit dem neuen Faktor.
-
-**Faktor prüfen:** Die Volleinspeisung eines Tages muss zur Anlage passen. 40 kWp liefern im Winter etwa 10–60 kWh am Tag, im Sommer höchstens etwa 250 kWh. Ist der Wert in der App rund 50-mal zu groß, zeigt der Zähler schon echte Werte – dann ist der Faktor 1.
-
-### Zählertausch durch den Messstellenbetreiber
-
-1. Wechselprotokoll aufheben bzw. Stände abfotografieren: Ausbau-Stände des alten Zählers (1.8.0 Bezug, 2.8.0 Einspeisung), Einbau-Stände des neuen Zählers und die Uhrzeit.
-2. Lesekopf auf den neuen Zähler setzen. Für die volle Auflösung und die Leistung braucht der neue Zähler wieder die **PIN** (siehe [tasmota/README.md](tasmota/README.md)).
-3. In der `.env` eintragen (eine Zeile, Display-Werte ohne Faktor):
-   ```
-   HOFWATT_ZAEHLERTAUSCH=[{"zaehler":"z1","ab":"2028-05-02 10:00","alt":{"bezug_kwh":2781.4,"einspeisung_kwh":2641.2},"neu":{"bezug_kwh":0,"einspeisung_kwh":0}}]
-   ```
-4. `./deploy.sh`. Die App setzt den neuen Zähler nahtlos an den alten an; Tag, Monat und Jahr stimmen weiter. Nur die Minuten, in denen kein Zähler eingebaut war, fehlen (der Balken trägt dann ein „≈“).
-
-Solange der Tausch nicht eingetragen ist, zeigt die App einen Hinweis („Die neuen Werte von Zähler 1 passen nicht zum bisherigen Zählerstand …“) und zählt die neuen Werte nicht mit. Verloren geht nichts: Sobald der Eintrag da ist, wird alles nachträglich richtig berechnet.
-
-### Wandlertausch (neuer Faktor ab einem bestimmten Tag)
-
-Der Zähler bleibt, nur der Faktor ändert sich. In der `.env` den **neuen** Faktor bei `HOFWATT_FAKTOR_Zx` eintragen und den **alten** Faktor im Tauscheintrag, mit den Display-Ständen zum Zeitpunkt des Tauschs:
-
-```
-HOFWATT_FAKTOR_Z2=40
-HOFWATT_ZAEHLERTAUSCH=[{"zaehler":"z2","ab":"2029-03-15 09:00","faktor_alt":50,"alt":{"bezug_kwh":12.4,"einspeisung_kwh":2820.7}}]
-```
-
-Mehrere Tausche nacheinander kommen als Liste in dieselbe Zeile: `[{…},{…}]`. Weitere Beispiele stehen in `.env.example`. Ist ein Eintrag fehlerhaft, startet die App nicht und `./deploy.sh` meldet einen Fehler; die Ursache steht dann im Log: `sudo docker compose logs --tail 20 app`.
+Kurz: Gespeichert werden immer die Display-Werte, Faktor und Tausch rechnet die App erst beim Anzeigen ein. Eine Korrektur in der `.env` und `./deploy.sh` genügen, und alle Daten stimmen rückwirkend.
 
 ---
 
@@ -228,8 +202,10 @@ Grafana (z. B. als eigener Container) → **Verbindungen → Datenquelle hinzuf�
 | `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` | aktuelle Wandlerfaktoren; eine Korrektur wirkt auf alle Daten |
 | `HOFWATT_MAX_KW` | größte mögliche Leistung; größere Sprünge im Zählerstand gelten als Lesefehler |
 | `HOFWATT_LEISTUNG_INVERTIERT` | Zähler mit umgekehrtem Vorzeichen bei der Leistung, z. B. `z2` (gilt für neu gespeicherte Werte und die App) |
-| `HOFWATT_ZAEHLERTAUSCH` | Zähler- und Wandlertausche (siehe „Wandlerfaktor und Zählertausch“, Beispiele in `.env.example`) |
-| `HOFWATT_STROMPREIS_CT`, `HOFWATT_EINSPEISEVERGUETUNG_CT`, `HOFWATT_AKKUPREIS_EUR_KWH` | Vorgaben für den Akku-Rechner |
+| `HOFWATT_ZAEHLERTAUSCH` | Zähler- und Wandlertausche, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md) |
+| `HOFWATT_STROMPREIS_CT`, `HOFWATT_EINSPEISEVERGUETUNG_CT` | Tarife (netto), Vorgaben für den Akku-Rechner |
+| `HOFWATT_AKKUPREIS_EUR_KWH`, `HOFWATT_AKKU_FIXKOSTEN_EUR` | Akkupreis: Fixkosten + Preis je kWh nutzbarer Kapazität (netto, inkl. Einbau) |
+| `HOFWATT_AKKU_ALTERUNG_PROZENT`, `HOFWATT_AKKU_LEBENSDAUER_JAHRE`, `HOFWATT_AKKU_WARTUNG_PROZENT` | Annahmen für die Rechnung über die Lebensdauer (Erläuterung in `.env.example` und in der App unter „Wie wird gerechnet?“) |
 | `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_MONTHLY` | Aufbewahrung der Voll-Backups |
 
 Nach einer Änderung: `./deploy.sh`.
@@ -240,8 +216,8 @@ Nach einer Änderung: `./deploy.sh`.
 
 - **App zeigt „Zähler … sendet gerade keine Daten“:** Lesekopf hat kein WLAN/Strom oder sitzt nicht richtig. Tasmota-Weboberfläche des Kopfs öffnen.
 - **Logs ansehen:** `sudo docker compose logs --tail 50 telegraf` (oder `app`, `mosquitto`, `victoriametrics`).
-- **Werte unplausibel:** Display-Wert am Zähler × Faktor mit dem Zählerstand in der App vergleichen; in der App steht der Display-Wert klein darunter. Ist der Faktor falsch, siehe „Wandlerfaktor und Zählertausch“.
-- **„Die neuen Werte von Zähler … passen nicht zum bisherigen Zählerstand“:** meist ein Zählertausch, der noch nicht in der `.env` steht (siehe oben). Sonst sitzt der Lesekopf evtl. auf dem falschen Zähler.
+- **Werte unplausibel:** Display-Wert am Zähler × Faktor mit dem Zählerstand in der App vergleichen; in der App steht der Display-Wert klein darunter. Ist der Faktor falsch, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md).
+- **„Die neuen Werte von Zähler … passen nicht zum bisherigen Zählerstand“:** meist ein Zählertausch, der noch nicht in der `.env` steht, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md). Sonst sitzt der Lesekopf evtl. auf dem falschen Zähler.
 - **„≈“ an einem Balken:** In diesem Zeitraum fehlten Messwerte; der Wert ist gleichmäßig verteilt geschätzt. Die Summe über die Lücke stimmt trotzdem.
 
 ---

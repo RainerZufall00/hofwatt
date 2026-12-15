@@ -121,7 +121,12 @@ table.meters .raw, table.meters .what { display: block; font-size: 13px; color: 
 .ak-res-value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ak-res-sub { font-size: 13px; color: var(--muted); }
 .ak-res.is-muted .ak-res-value { color: var(--muted); font-weight: 600; }
-.ak-res.is-bad .ak-res-sub { color: #a33c1a; }
+.ak-res.is-bad .ak-res-sub, .ak-res.is-bad .ak-res-value { color: #a33c1a; }
+.ak-res.is-good .ak-res-value { color: #2c7a3f; }
+.ak-more { grid-column: 1 / -1; border-top: 1px solid var(--grid); padding-top: 4px; }
+.ak-more summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+.ak-more-grid { margin-top: 8px; }
+.ak-more-note { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
 .ak-compare { display: grid; gap: 10px; }
 .ak-cmp-row { display: grid; gap: 4px; }
 .ak-cmp-label { font-size: 14px; color: var(--muted); }

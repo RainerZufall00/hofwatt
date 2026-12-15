@@ -229,7 +229,15 @@ class Service:
         now = self.now()
         if self._akku and now - self._akku[0] < AKKU_CACHE_SECONDS:
             return self._akku[1]
-        defaults = {"price_ct": self.s.price_ct, "feedin_ct": self.s.feedin_ct, "battery_eur_kwh": self.s.battery_eur_kwh}
+        defaults = {
+            "price_ct": self.s.price_ct,
+            "feedin_ct": self.s.feedin_ct,
+            "battery_eur_kwh": self.s.battery_eur_kwh,
+            "battery_fix_eur": self.s.battery_fix_eur,
+            "ageing_pct": self.s.ageing_pct,
+            "life_years": self.s.life_years,
+            "opex_pct": self.s.opex_pct,
+        }
         first = await self.first_data()
         if first is None:
             return {"available": False, "defaults": defaults}

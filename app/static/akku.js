@@ -1,21 +1,36 @@
-// Hofwatt – „Lohnt sich ein Akku?“: Simulation im Browser auf den gemessenen 5-Minuten-Werten von Zähler 1.
+// Hofwatt – „Lohnt sich ein Akku?“: Simulation im Browser auf den gemessenen 5-Minuten-Werten von Zähler 1,
+// hochgerechnet über die Lebensdauer mit Alterung, Eigenverbrauch des Speichers und Wartung.
 window.HWAkku = (() => {
   let data = null, loadedAt = 0, mounted = false;
-  const p = { cap: 30, power: 15, eff: 0.9, price: 28, feedin: 7.5, costPerKwh: 450 };
-  const sliders = [
-    { k: 'cap', label: 'Akkugröße', min: 5, max: 200, step: 5, fmt: v => `${HW.num(v)} kWh` },
+  const cache = new Map();
+  const p = { cap: 30, power: 15, eff: 0.88, price: 28, feedin: 7.5, costPerKwh: 450, fixCost: 4000, ageing: 2, life: 15, opex: 1 };
+  const SLIDERS = [
+    { k: 'cap', label: 'Akkugröße (nutzbar)', min: 5, max: 200, step: 5, fmt: v => `${HW.num(v)} kWh` },
     { k: 'power', label: 'Lade-/Entladeleistung', min: 5, max: 100, step: 5, fmt: v => `${HW.num(v)} kW` },
-    { k: 'eff', label: 'Wirkungsgrad', min: 0.8, max: 0.97, step: 0.01, fmt: v => `${HW.num(v * 100)} %` },
-    { k: 'price', label: 'Strompreis (Bezug)', min: 15, max: 45, step: 0.5, fmt: v => `${HW.num(v, 1)} ct/kWh` },
+    { k: 'price', label: 'Strompreis (Bezug, netto)', min: 15, max: 45, step: 0.5, fmt: v => `${HW.num(v, 1)} ct/kWh` },
     { k: 'feedin', label: 'Einspeisevergütung (Überschuss)', min: 0, max: 15, step: 0.1, fmt: v => `${HW.num(v, 1)} ct/kWh` },
-    { k: 'costPerKwh', label: 'Akkupreis inkl. Einbau', min: 200, max: 1000, step: 25, fmt: v => `${HW.num(v)} €/kWh` },
+    { k: 'costPerKwh', label: 'Akkupreis je kWh (netto, inkl. Einbau)', min: 200, max: 1000, step: 25, fmt: v => `${HW.num(v)} €/kWh` },
   ];
+  const MORE = [
+    { k: 'fixCost', label: 'Fixkosten (Elektroinstallation, Steuerung, Anmeldung)', min: 0, max: 20000, step: 500, fmt: v => HW.eur(v) },
+    { k: 'eff', label: 'Wirkungsgrad (Laden + Entladen)', min: 0.8, max: 0.95, step: 0.01, fmt: v => `${HW.num(v * 100)} %` },
+    { k: 'ageing', label: 'Alterung (Kapazitätsverlust pro Jahr)', min: 0, max: 4, step: 0.5, fmt: v => `${HW.num(v, 1)} %` },
+    { k: 'life', label: 'Lebensdauer', min: 8, max: 20, step: 1, fmt: v => `${HW.num(v)} Jahre` },
+    { k: 'opex', label: 'Wartung, Versicherung, Reparaturen (von der Anschaffung)', min: 0, max: 3, step: 0.5, fmt: v => `${HW.num(v, 1)} %/Jahr` },
+  ];
+  const ALL = [...SLIDERS, ...MORE];
   const CURVE = Array.from({ length: 20 }, (_, i) => (i + 1) * 10);
+  // Eigenverbrauch des Speichers (Steuerung, Batteriemanagement, Klimatisierung) – Annahme, wächst mit der Größe
+  const STANDBY_W_BASE = 20, STANDBY_W_PER_KWH = 1;
+  const standbyKw = cap => (STANDBY_W_BASE + STANDBY_W_PER_KWH * cap) / 1000;
 
-  // Akku hinter Zähler 1: lädt nur aus Überschuss, entlädt nur gegen Netzbezug, kein Netzladen.
-  function simulate(cap, power, eff) {
-    const { bezug, ueber } = data, se = Math.sqrt(eff), pStep = power * data.step / 3600;
-    let soc = 0, charged = 0, discharged = 0;
+  // Ein Durchlauf über die Messwerte: Akku hinter Zähler 1, lädt nur aus Überschuss, entlädt nur gegen Netzbezug.
+  // Der Eigenverbrauch kommt aus dem Akku; ist er leer, aus dem Netz.
+  function simulate(cap, power, eff, standby) {
+    const key = `${cap.toFixed(2)}|${power}|${eff}|${standby}`;
+    if (cache.has(key)) return cache.get(key);
+    const { bezug, ueber, step } = data, se = Math.sqrt(eff), pStep = power * step / 3600, sbStep = standby * step / 3600;
+    let soc = 0, charged = 0, discharged = 0, standbyGrid = 0;
     for (let i = 0; i < bezug.length; i++) {
       const out = ueber[i];
       if (out > 0) {
@@ -27,41 +42,78 @@ window.HWAkku = (() => {
         const d = Math.min(need, pStep, soc * se);
         soc -= d / se; discharged += d;
       }
+      if (soc >= sbStep) soc -= sbStep; else { standbyGrid += sbStep - soc; soc = 0; }
     }
-    const eurSaved = (discharged * p.price - charged * p.feedin) / 100;
-    const invest = cap * p.costPerKwh;
-    const perYear = data.full ? eurSaved * 365 / data.days : null;
-    return { cap, charged, discharged, cycles: cap ? discharged / cap : 0, eurSaved, invest, payback: perYear > 0 ? invest / perYear : null };
+    const r = { charged, discharged, standbyGrid };
+    cache.set(key, r);
+    return r;
   }
+
+  // Ersparnis in € für eine Energiebilanz (gemessener Zeitraum), ohne Wartung
+  const value = e => (e.discharged * p.price - e.charged * p.feedin - e.standbyGrid * p.price) / 100;
+
+  // Ergebnis für eine Akkugröße. Mit 12 Monaten Daten zusätzlich über die Lebensdauer: Die Kapazität sinkt jedes Jahr
+  // um `ageing` % der Anfangskapazität; jedes Jahr verläuft wie das gemessene. Drei Stützstellen (Beginn, Mitte, Ende)
+  // reichen, weil Ersparnis und Kapazität glatt zusammenhängen – dazwischen quadratisch interpoliert.
+  function evaluate(cap, power) {
+    const sb = standbyKw(cap);
+    const e = simulate(cap, power, p.eff, sb);
+    const invest = p.fixCost + cap * p.costPerKwh;
+    const res = { cap, ...e, eurPeriod: value(e), invest, cycles: cap ? e.discharged / cap : 0 };
+    if (!data.full) return res;
+    const N = p.life, scale = 365 / data.days, opex = invest * p.opex / 100;
+    const capAt = y => cap * Math.max(0.05, 1 - p.ageing / 100 * y);
+    const eMid = simulate(capAt(N / 2), power, p.eff, sb), eEnd = simulate(capAt(N), power, p.eff, sb);
+    const quad = (a, b, c) => y => { const t = y / N; return a * (1 - t) * (1 - 2 * t) + 4 * b * t * (1 - t) + c * t * (2 * t - 1); };
+    const eur = quad(value(e), value(eMid), value(eEnd)), kwh = quad(e.discharged, eMid.discharged, eEnd.discharged);
+    let cum = 0, payback = null, kwhTotal = 0;
+    const years = [];
+    for (let k = 1; k <= N; k++) {
+      const v = eur(k - 0.5) * scale - opex;
+      kwhTotal += kwh(k - 0.5) * scale;
+      if (payback == null && v > 0 && cum + v >= invest) payback = k - 1 + (invest - cum) / v;
+      cum += v;
+      years.push(v);
+    }
+    return { ...res, perYear: years[0], opex, total: cum, net: cum - invest, payback, kwhTotal,
+      ctPerKwh: kwhTotal ? (invest + opex * N) / kwhTotal * 100 : null, capEnd: capAt(N) };
+  }
+
+  const slider = s => `
+    <label class="ak-slider">
+      <span class="ak-slider-top"><span>${s.label}</span><output data-o="${s.k}"></output></span>
+      <input type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${p[s.k]}" data-k="${s.k}">
+    </label>`;
 
   function mount(root) {
     root.innerHTML = `
       <div class="ak-head">
         <h2 class="ak-title">Lohnt sich ein Akku?</h2>
-        <p class="ak-intro">Wir spielen durch, was ein Akku mit den <b>echten Messwerten</b> vom Hof gebracht hätte: Er lädt mit dem Überschuss vom Mittag und liefert den Strom, wenn der Hof sonst aus dem Netz kaufen müsste.</p>
+        <p class="ak-intro">Wir spielen durch, was ein Akku mit den <b>echten Messwerten</b> vom Hof gebracht hätte: Er lädt mit dem Überschuss vom Mittag und liefert den Strom, wenn der Hof sonst aus dem Netz kaufen müsste. Gerechnet wird ehrlich – mit Verlusten, Eigenverbrauch, Alterung und Wartung.</p>
         <p class="ak-basis" data-r="basis"></p>
       </div>
       <p class="ak-sentence"></p>
       <div class="ak-results">
-        <div class="ak-res"><span class="ak-res-label">Ersparnis</span><span class="ak-res-value" data-r="eur"></span><span class="ak-res-sub" data-r="eursub"></span></div>
+        <div class="ak-res" data-r="yearbox"><span class="ak-res-label" data-r="yearlabel"></span><span class="ak-res-value" data-r="eur"></span><span class="ak-res-sub" data-r="eursub"></span></div>
         <div class="ak-res" data-r="paybackbox"><span class="ak-res-label">Amortisation</span><span class="ak-res-value" data-r="payback"></span><span class="ak-res-sub" data-r="paybacksub"></span></div>
-        <div class="ak-res"><span class="ak-res-label">Aus dem Akku statt aus dem Netz</span><span class="ak-res-value" data-r="kwh"></span><span class="ak-res-sub" data-r="kwhsub"></span></div>
-        <div class="ak-res"><span class="ak-res-label">Vollzyklen</span><span class="ak-res-value" data-r="cycles"></span><span class="ak-res-sub" data-r="cyclessub"></span></div>
+        <div class="ak-res" data-r="netbox"><span class="ak-res-label" data-r="netlabel"></span><span class="ak-res-value" data-r="net"></span><span class="ak-res-sub" data-r="netsub"></span></div>
+        <div class="ak-res" data-r="ctbox"><span class="ak-res-label">Kosten je kWh aus dem Akku</span><span class="ak-res-value" data-r="ct"></span><span class="ak-res-sub" data-r="ctsub"></span></div>
       </div>
       <div class="ak-compare">
         <div class="ak-cmp-row"><span class="ak-cmp-label">Netzbezug (Zähler 1)</span><div class="ak-cmp-bars"><div class="ak-cmp-bar ak-bezug" data-b="b0"></div><div class="ak-cmp-bar ak-bezug ak-with" data-b="b1"></div></div><span class="ak-cmp-val" data-r="bezug"></span></div>
         <div class="ak-cmp-row"><span class="ak-cmp-label">Überschuss eingespeist</span><div class="ak-cmp-bars"><div class="ak-cmp-bar ak-ueber" data-b="u0"></div><div class="ak-cmp-bar ak-ueber ak-with" data-b="u1"></div></div><span class="ak-cmp-val" data-r="ueber"></span></div>
-        <p class="ak-cmp-legend"><span class="ak-key ak-key-without"></span> ohne Akku &nbsp; <span class="ak-key"></span> mit Akku</p>
+        <p class="ak-cmp-legend"><span class="ak-key ak-key-without"></span> ohne Akku &nbsp; <span class="ak-key"></span> mit Akku · <span data-r="cmpnote"></span></p>
       </div>
       <div class="ak-controls">
-        ${sliders.map(s => `
-          <label class="ak-slider">
-            <span class="ak-slider-top"><span>${s.label}</span><output data-o="${s.k}"></output></span>
-            <input type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${p[s.k]}" data-k="${s.k}">
-          </label>`).join('')}
+        ${SLIDERS.map(slider).join('')}
+        <details class="ak-more">
+          <summary>Weitere Annahmen</summary>
+          <div class="ak-controls ak-more-grid">${MORE.map(slider).join('')}</div>
+          <p class="ak-more-note" data-r="morenote"></p>
+        </details>
       </div>
       <div class="ak-curve-card">
-        <h3 class="ak-h3">Was bringt welche Größe?</h3>
+        <h3 class="ak-h3">Welche Größe lohnt sich?</h3>
         <p class="ak-curve-sub" data-r="curvesub"></p>
         <div class="ak-curve"></div>
         <p class="ak-curve-note">Gestrichelt: die eingestellte Größe. Über die Kurve fahren oder tippen für Details.</p>
@@ -69,10 +121,16 @@ window.HWAkku = (() => {
       <details class="ak-assume">
         <summary>Wie wird gerechnet?</summary>
         <ul>
-          <li>Grundlage sind die gemessenen Werte von Zähler 1 im 5-Minuten-Raster (Überschuss und Netzbezug), höchstens die letzten 12 Monate.</li>
-          <li>Der Akku lädt nur aus Überschuss und entlädt nur, wenn sonst Strom aus dem Netz kommen würde. Kein Laden aus dem Netz.</li>
-          <li>Ersparnis = vermiedener Strombezug × Strompreis − entgangene Einspeisevergütung.</li>
-          <li>Nicht berücksichtigt: Alterung des Akkus (meist 1–2 % weniger Kapazität pro Jahr), Zinsen, Wartung, Förderung, Leistungspreise. Übliche Lebensdauer: ca. 15 Jahre.</li>
+          <li><b>Grundlage</b> sind die gemessenen Werte von Zähler 1 im 5-Minuten-Raster (Überschuss und Netzbezug), höchstens die letzten 12 Monate. Für die Jahre danach wird angenommen, dass jedes Jahr so verläuft wie das gemessene.</li>
+          <li><b>Betrieb:</b> Der Akku lädt nur aus Überschuss und entlädt nur, wenn sonst Strom aus dem Netz kommen würde – begrenzt durch seine Leistung. Kein Laden aus dem Netz, keine Wettervorhersage.</li>
+          <li><b>Wirkungsgrad</b> = Verluste beim Laden und Entladen zusammen, inklusive Wechselrichter (von Wechselstrom zu Wechselstrom). Gewerbespeicher mit Lithium-Eisenphosphat (LFP) erreichen typisch 85–90 %.</li>
+          <li><b>Eigenverbrauch des Speichers</b> (Steuerung, Batteriemanagement, Klimatisierung): angenommen ${STANDBY_W_BASE} W + ${STANDBY_W_PER_KWH} W je kWh Kapazität, z. B. 50 W bei 30 kWh ≈ 440 kWh im Jahr. Er kommt aus dem Akku, ist dieser leer, aus dem Netz – im Winter also meist aus dem Netz.</li>
+          <li><b>Alterung:</b> Die Kapazität sinkt jedes Jahr um den eingestellten Anteil der Anfangskapazität. Bei 2 % sind nach 15 Jahren noch 70 % übrig. Übliche Herstellergarantien: 70–80 % nach 10 Jahren bzw. 6.000 Vollzyklen.</li>
+          <li><b>Anschaffung</b> = Fixkosten + Preis je kWh nutzbarer Kapazität, netto inklusive Einbau. Übliche Angebote 2026 für 30–100 kWh: etwa 400–750 €/kWh. Kleine Speicher sind je kWh teurer – das bilden die Fixkosten ab.</li>
+          <li><b>Ersparnis</b> pro Jahr = vermiedener Netzbezug × Strompreis − entgangene Einspeisevergütung für den eingespeicherten Strom − Netzstrom für den Eigenverbrauch − Wartung.</li>
+          <li><b>Amortisation</b> = nach wie vielen Jahren die Ersparnis die Anschaffung eingespielt hat. <b>Ergebnis</b> = Ersparnis über die ganze Lebensdauer minus Anschaffung.</li>
+          <li><b>Kosten je kWh aus dem Akku</b> = (Anschaffung + Wartung über die Lebensdauer) ÷ alle kWh, die der Akku in dieser Zeit liefert. Ein Akku lohnt sich, wenn diese Kosten plus die entgangene Vergütung unter dem Strompreis liegen.</li>
+          <li><b>Nicht berücksichtigt:</b> steigende oder fallende Strompreise (Preise bleiben gleich), Zinsen, Förderung, Steuern, Restwert, Notstrom, dynamische Stromtarife, Ende der EEG-Vergütung.</li>
           <li>Der Netzbezug von Zähler 2 (Standby der Volleinspeisung) kann ein Akku hinter Zähler 1 nicht abdecken.</li>
         </ul>
       </details>`;
@@ -88,66 +146,114 @@ window.HWAkku = (() => {
     let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => data && root.offsetParent && update(root), 100); });
   }
 
+  const signed = v => `${v >= 0 ? '+' : '−'}${HW.eur(Math.abs(v))}`;
+  const years = (v, dative = false) => `${HW.num(v, v < 10 ? 1 : 0)} ${dative ? 'Jahren' : 'Jahre'}`;
+
   function update(root) {
     const $ = s => root.querySelector(s);
     const set = (k, v) => { $(`[data-r="${k}"]`).innerHTML = v; };
-    for (const s of sliders) $(`[data-o="${s.k}"]`).textContent = s.fmt(p[s.k]);
+    const box = (k, cls) => { const b = $(`[data-r="${k}"]`); b.classList.remove('is-muted', 'is-bad', 'is-good'); cls && b.classList.add(cls); };
+    for (const s of ALL) $(`[data-o="${s.k}"]`).textContent = s.fmt(p[s.k]);
     const startTs = data.start, endTs = data.start + data.bezug.length * data.step;
     const periodTxt = data.full ? 'in den letzten 12 Monaten' : `in den ${HW.num(data.days)} Tagen seit ${HW.dateStr(startTs)}`;
-    set('basis', `Datenbasis: ${HW.dateStr(startTs)} bis ${HW.dateStr(endTs)}${data.full ? '' : ' – für eine Jahresaussage braucht es 12 Monate Messdaten.'}`);
-    const s = simulate(p.cap, p.power, p.eff);
-    set('eur', HW.eur(s.eurSaved));
-    set('eursub', periodTxt);
-    const pb = $('[data-r="paybackbox"]');
-    if (data.full && s.payback) {
-      set('payback', `${HW.num(s.payback, 1)} Jahre`);
-      set('paybacksub', (s.payback > 15 ? 'länger als die übliche Lebensdauer (≈ 15 Jahre) · ' : '') + `${HW.eur(s.invest)} Anschaffung`);
-      pb.classList.toggle('is-bad', s.payback > 15); pb.classList.remove('is-muted');
+    set('basis', `Datenbasis: ${HW.dateStr(startTs)} bis ${HW.dateStr(endTs)}${data.full ? '' : ' – für eine Aussage über die Lebensdauer braucht es 12 Monate Messdaten.'}`);
+    const s = evaluate(p.cap, p.power);
+    const N = p.life, lossPct = HW.num(p.ageing * N);
+
+    if (data.full) {
+      set('yearlabel', 'Ersparnis im 1. Jahr');
+      set('eur', HW.eur(s.perYear));
+      set('eursub', `nach Wartung (${HW.eur(s.opex)}) und Eigenverbrauch des Akkus`);
+      box('yearbox', s.perYear <= 0 ? 'is-bad' : '');
+      set('payback', s.payback ? years(s.payback) : 'nie');
+      set('paybacksub', `${HW.eur(s.invest)} Anschaffung` + (s.payback ? '' : ` · nicht innerhalb von ${N} Jahren`));
+      box('paybackbox', s.payback ? '' : 'is-bad');
+      set('netlabel', `Ergebnis nach ${N} Jahren`);
+      set('net', signed(s.net));
+      set('netsub', `${HW.eur(s.total)} Ersparnis − ${HW.eur(s.invest)} Anschaffung`);
+      box('netbox', s.net >= 0 ? 'is-good' : 'is-bad');
+      const lost = p.feedin / p.eff;
+      set('ct', s.ctPerKwh != null ? `${HW.num(s.ctPerKwh, 1)} ct` : '–');
+      set('ctsub', `+ ${HW.num(lost, 1)} ct entgangene Vergütung · Netzstrom: ${HW.num(p.price, 1)} ct`);
+      box('ctbox', s.ctPerKwh != null && s.ctPerKwh + lost < p.price ? 'is-good' : 'is-bad');
     } else {
-      set('payback', data.full ? 'nie' : 'noch offen');
-      set('paybacksub', data.full ? 'der Akku spart weniger als er kostet' : 'braucht 12 Monate Messdaten – im Winter gibt es kaum Überschuss, im Sommer viel');
-      pb.classList.add('is-muted'); pb.classList.remove('is-bad');
+      set('yearlabel', 'Stromkosten-Ersparnis');
+      set('eur', HW.eur(s.eurPeriod));
+      set('eursub', `${periodTxt}, ohne Wartung`);
+      box('yearbox', '');
+      for (const [k, b] of [['payback', 'paybackbox'], ['net', 'netbox'], ['ct', 'ctbox']]) { set(k, 'noch offen'); box(b, 'is-muted'); }
+      set('netlabel', `Ergebnis nach ${N} Jahren`);
+      set('paybacksub', 'braucht 12 Monate Messdaten – im Winter gibt es kaum Überschuss, im Sommer viel');
+      set('netsub', 'braucht 12 Monate Messdaten');
+      set('ctsub', 'braucht 12 Monate Messdaten');
     }
+
     const b0 = data.bezug.reduce((a, v) => a + v, 0), u0 = data.ueber.reduce((a, v) => a + v, 0);
-    set('kwh', HW.energyStr(s.discharged));
-    set('kwhsub', `${HW.num(b0 ? s.discharged / b0 * 100 : 0)} % weniger Netzbezug`);
-    set('cycles', HW.num(s.cycles));
-    set('cyclessub', periodTxt);
-    const b1 = b0 - s.discharged, u1 = u0 - s.charged, mx = Math.max(b0, u0, 1);
+    const b1 = b0 - s.discharged + s.standbyGrid, u1 = u0 - s.charged, mx = Math.max(b0, u0, 1);
     $('[data-b="b0"]').style.width = `${b0 / mx * 100}%`; $('[data-b="b1"]').style.width = `${b1 / mx * 100}%`;
     $('[data-b="u0"]').style.width = `${u0 / mx * 100}%`; $('[data-b="u1"]').style.width = `${u1 / mx * 100}%`;
-    set('bezug', `${HW.energyStr(b0)} → ${HW.energyStr(b1)}`);
+    set('bezug', `${HW.energyStr(b0)} → ${HW.energyStr(b1)} (${HW.num(b0 ? (b0 - b1) / b0 * 100 : 0)} % weniger)`);
     set('ueber', `${HW.energyStr(u0)} → ${HW.energyStr(u1)}`);
-    const verdict = !data.full ? '' : s.payback == null ? ' Er hätte sich nicht bezahlt gemacht.'
-      : s.payback <= 10 ? ` Bei ${HW.eur(s.invest)} Anschaffung wäre er nach etwa ${HW.num(s.payback)} Jahren bezahlt – das spricht für einen Akku (ohne Alterung und Zinsen gerechnet).`
-      : s.payback <= 15 ? ` Bei ${HW.eur(s.invest)} Anschaffung wäre er nach etwa ${HW.num(s.payback)} Jahren bezahlt – knapp innerhalb der Lebensdauer, mit Alterung und Zinsen eher nicht.`
-      : ` Bei ${HW.eur(s.invest)} Anschaffung bräuchte er etwa ${HW.num(s.payback)} Jahre – länger, als ein Akku hält.`;
-    $('.ak-sentence').innerHTML = `Ein Akku mit <b>${HW.num(p.cap)} kWh</b> hätte ${periodTxt} <b>${HW.energyStr(s.discharged)}</b> Strom vom Mittag in den Abend verschoben und <b>${HW.eur(s.eurSaved)}</b> gespart.${verdict}`;
-    set('curvesub', `Ersparnis ${periodTxt} nach Akkugröße – ab wann bringt mehr Kapazität kaum noch etwas?`);
+    set('cmpnote', `${periodTxt}, mit Eigenverbrauch des Akkus · ${HW.num(s.cycles)} Vollzyklen`);
+    set('morenote', `Anschaffung bei ${HW.num(p.cap)} kWh: ${HW.eur(s.invest)} (${HW.num(s.invest / p.cap)} €/kWh). Eigenverbrauch des Akkus: ${HW.num(standbyKw(p.cap) * 1000)} W.` +
+      (data.full ? ` Kapazität nach ${N} Jahren: ${HW.num(s.capEnd)} kWh (−${lossPct} %).` : ''));
+
+    let sentence = `Ein Akku mit <b>${HW.num(p.cap)} kWh</b> hätte ${periodTxt} <b>${HW.energyStr(s.discharged)}</b> Strom vom Mittag in den Abend verschoben`;
+    if (data.full) {
+      sentence += ` – nach Verlusten, Eigenverbrauch und Wartung eine Ersparnis von <b>${HW.eur(s.perYear)}</b> im ersten Jahr.`;
+      sentence += ` Über ${N} Jahre, mit nachlassender Kapazität, kämen <b>${HW.eur(s.total)}</b> zusammen – bei ${HW.eur(s.invest)} Anschaffung bleiben <b>${signed(s.net)}</b>.`;
+      sentence += s.net < 0 ? ' <b>Er macht sich nicht bezahlt.</b>'
+        : s.payback <= N * 0.6 ? ` Nach etwa ${years(s.payback, true)} wäre er bezahlt – <b>das lohnt sich voraussichtlich.</b>`
+        : ` Nach etwa ${years(s.payback, true)} wäre er bezahlt – <b>knapp:</b> etwas andere Preise oder ein schlechteres Jahr können das Ergebnis drehen.`;
+    } else {
+      sentence += ` – nach Verlusten und Eigenverbrauch eine Ersparnis von <b>${HW.eur(s.eurPeriod)}</b> (ohne Wartung).`;
+    }
+    $('.ak-sentence').innerHTML = sentence;
+
     const ratio = p.power / p.cap;
-    renderCurve($('.ak-curve'), CURVE.map(cap => simulate(cap, cap * ratio, p.eff)), s, periodTxt);
+    const curve = CURVE.map(cap => evaluate(cap, cap * ratio));
+    const y = c => (data.full ? c.net : c.eurPeriod);
+    if (data.full) {
+      const best = curve.reduce((a, c) => (c.net > a.net ? c : a));
+      set('curvesub', `Ergebnis nach ${N} Jahren (Ersparnis minus Anschaffung) je Akkugröße. ` +
+        (best.net > 0 ? `Am besten schneidet ein Akku mit etwa <b>${best.cap} kWh</b> ab (${signed(best.net)}).` : '<b>Bei diesen Annahmen lohnt sich keine Größe.</b>'));
+    } else {
+      set('curvesub', `Stromkosten-Ersparnis ${periodTxt} je Akkugröße – ab wann bringt mehr Kapazität kaum noch etwas?`);
+    }
+    renderCurve($('.ak-curve'), curve, s, y, N);
   }
 
-  function renderCurve(container, curve, sel, periodTxt) {
+  function renderCurve(container, curve, sel, y, N) {
     container.innerHTML = '';
     container.style.position = 'relative';
-    const W = Math.max(280, container.clientWidth), H = 230, el = HW.el;
-    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'hw-curve', role: 'img', 'aria-label': 'Ersparnis nach Akkugröße' }, container);
-    const maxY = Math.max(1, ...curve.map(c => c.eurSaved));
-    const step = HW.niceStep(maxY, 4), top = Math.ceil(maxY / step) * step;
-    const padL = 52, padR = 12, padT = 24, padB = 30;
+    const W = Math.max(280, container.clientWidth), H = 240, el = HW.el;
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'hw-curve', role: 'img', 'aria-label': 'Ergebnis nach Akkugröße' }, container);
+    const vals = [...curve.map(y), y(sel)];
+    const hi0 = Math.max(1, ...vals);
+    // Große Verluste sehr großer Akkus würden den interessanten Bereich plattdrücken: unten abschneiden (Werte im Tooltip)
+    const floor = -Math.max(4 * hi0, 0.75 * sel.invest, -y(sel) * 1.2);
+    const lo0 = Math.max(floor, Math.min(0, ...vals)), clipped = Math.min(...vals) < lo0;
+    const step = HW.niceStep(hi0 - lo0, 4), lo = Math.floor(lo0 / step) * step, hi = Math.ceil(hi0 / step) * step;
+    const padL = 64, padR = 12, padT = 24, padB = 30;
     const sx = x => padL + (x - 10) / 190 * (W - padL - padR);
-    const sy = y => padT + (1 - Math.max(0, y) / top) * (H - padT - padB);
-    for (let v = 0; v <= top + 1e-9; v += step) {
-      el('line', { x1: padL, x2: W - padR, y1: sy(v), y2: sy(v), class: v === 0 ? 'hw-zero' : 'hw-gridline' }, svg);
-      el('text', { x: padL - 6, y: sy(v) + 4, 'text-anchor': 'end', class: 'hw-axis' }, svg).textContent = HW.num(v);
+    const sy = v => padT + (hi - v) / (hi - lo) * (H - padT - padB);
+    for (let v = lo; v <= hi + 1e-9; v += step) {
+      el('line', { x1: padL, x2: W - padR, y1: sy(v), y2: sy(v), class: Math.abs(v) < 1e-9 ? 'hw-zero' : 'hw-gridline' }, svg);
+      el('text', { x: padL - 6, y: sy(v) + 4, 'text-anchor': 'end', class: 'hw-axis' }, svg).textContent = (v < 0 ? '−' : '') + HW.num(Math.abs(v));
     }
     el('text', { x: 4, y: 12, class: 'hw-axis hw-unit' }, svg).textContent = '€';
     (W < 420 ? [10, 50, 100, 200] : [10, 50, 100, 150, 200]).forEach(c => { el('text', { x: sx(c), y: H - 8, 'text-anchor': c === 200 ? 'end' : 'middle', class: 'hw-axis' }, svg).textContent = c + (c === 200 ? ' kWh' : ''); });
-    el('path', { d: curve.map((c, i) => `${i ? 'L' : 'M'}${sx(c.cap)},${sy(c.eurSaved)}`).join(' '), class: 'hw-curveline' }, svg);
+    const pts = [];  // Kurve endet dort, wo sie den unteren Rand erreicht
+    for (const [i, c] of curve.entries()) {
+      if (y(c) >= lo) { pts.push([c.cap, y(c)]); continue; }
+      if (i) { const [x0, y0] = pts[pts.length - 1] || [curve[i - 1].cap, y(curve[i - 1])]; pts.push([x0 + (c.cap - x0) * (y0 - lo) / (y0 - y(c)), lo]); }
+      break;
+    }
+    el('path', { d: pts.map(([x, v], i) => `${i ? 'L' : 'M'}${sx(x)},${sy(v)}`).join(' '), class: 'hw-curveline' }, svg);
+    if (clipped) el('text', { x: W - padR, y: H - padB - 6, 'text-anchor': 'end', class: 'hw-axis' }, svg).textContent = '▼ unten abgeschnitten, Werte beim Darüberfahren';
     const selX = sx(Math.min(200, Math.max(10, sel.cap)));
     el('line', { x1: selX, x2: selX, y1: padT, y2: H - padB, class: 'hw-selline' }, svg);
-    el('circle', { cx: selX, cy: sy(sel.eurSaved), r: 6, class: 'hw-seldot' }, svg);
+    el('circle', { cx: selX, cy: sy(y(sel)), r: 6, class: 'hw-seldot' }, svg);
     const tip = document.createElement('div'); tip.className = 'hw-tip'; tip.hidden = true; container.appendChild(tip);
     const hit = el('rect', { x: padL, y: padT, width: W - padL - padR, height: H - padT - padB, fill: 'transparent' }, svg);
     const cross = el('line', { y1: padT, y2: H - padB, class: 'hw-cross', visibility: 'hidden' }, svg);
@@ -159,7 +265,9 @@ window.HWAkku = (() => {
       if (!c) return;
       cross.setAttribute('x1', sx(c.cap)); cross.setAttribute('x2', sx(c.cap)); cross.setAttribute('visibility', 'visible');
       tip.hidden = false;
-      tip.innerHTML = `<b>${c.cap} kWh</b><br>${HW.eur(c.eurSaved)} gespart<br>${HW.energyStr(c.discharged)} aus dem Akku` + (c.payback ? `<br>Amortisation ${HW.num(c.payback, 1)} Jahre` : '');
+      tip.innerHTML = `<b>${c.cap} kWh</b> · ${HW.eur(c.invest)}<br>` + (c.net != null
+        ? `Ergebnis nach ${N} J.: ${signed(c.net)}<br>Amortisation: ${c.payback ? years(c.payback) : 'nie'}`
+        : `${HW.eur(c.eurPeriod)} gespart<br>${HW.energyStr(c.discharged)} aus dem Akku`);
       tip.style.left = `${Math.min(W - 175, Math.max(0, sx(c.cap) + 10))}px`; tip.style.top = '8px';
     };
     hit.addEventListener('mousemove', move);
@@ -175,12 +283,14 @@ window.HWAkku = (() => {
       const d = await HW.api('/api/akku');
       if (!d.available || !d.bezug.length) { root.innerHTML = '<div class="ak-head"><h2 class="ak-title">Lohnt sich ein Akku?</h2><p class="ak-intro">Es liegen noch keine Messdaten vor. Sobald die Zähler senden, rechnet diese Seite mit.</p></div>'; return; }
       const firstLoad = !data;
-      data = d; loadedAt = Date.now();
+      data = d; loadedAt = Date.now(); cache.clear();
       if (firstLoad) {
-        p.price = d.defaults.price_ct; p.feedin = d.defaults.feedin_ct; p.costPerKwh = d.defaults.battery_eur_kwh;
+        const def = d.defaults;
+        Object.assign(p, { price: def.price_ct, feedin: def.feedin_ct, costPerKwh: def.battery_eur_kwh, fixCost: def.battery_fix_eur,
+          ageing: def.ageing_pct, life: def.life_years, opex: def.opex_pct });
       }
       if (!mounted) mount(root);
-      for (const s of sliders) root.querySelector(`[data-k="${s.k}"]`).value = p[s.k];
+      for (const s of ALL) root.querySelector(`[data-k="${s.k}"]`).value = p[s.k];
       update(root);
     } catch (e) {
       root.innerHTML = `<p class="ak-intro">Die Messdaten konnten nicht geladen werden: ${e.message}</p>`;

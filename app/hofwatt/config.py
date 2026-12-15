@@ -64,6 +64,10 @@ class Settings:
     price_ct: float
     feedin_ct: float
     battery_eur_kwh: float
+    battery_fix_eur: float
+    ageing_pct: float
+    life_years: float
+    opex_pct: float
 
     def factor_at(self, zaehler: str, ts: int) -> float:
         return self.calibrations[(zaehler, COUNTERS[0])].factor_at(ts)
@@ -125,4 +129,8 @@ def load_settings(env=os.environ) -> Settings:
         price_ct=float(env.get("HOFWATT_STROMPREIS_CT", "28")),
         feedin_ct=float(env.get("HOFWATT_EINSPEISEVERGUETUNG_CT", "7.5")),
         battery_eur_kwh=float(env.get("HOFWATT_AKKUPREIS_EUR_KWH", "450")),
+        battery_fix_eur=float(env.get("HOFWATT_AKKU_FIXKOSTEN_EUR", "4000")),
+        ageing_pct=float(env.get("HOFWATT_AKKU_ALTERUNG_PROZENT", "2")),
+        life_years=float(env.get("HOFWATT_AKKU_LEBENSDAUER_JAHRE", "15")),
+        opex_pct=float(env.get("HOFWATT_AKKU_WARTUNG_PROZENT", "1")),
     )

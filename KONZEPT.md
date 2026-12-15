@@ -108,9 +108,10 @@ Design: **Entwurf A „Klar“** (`docs/mockups/a-klar.html`).
 
 - Simulation auf echten Daten: Akku lädt aus Z1-Überschuss, deckt Z1-Bezug.
 - Rechnung **im Browser** auf 5-Minuten-Raster (einmal laden, Regler reagieren sofort).
-- Regler: Kapazität (kWh), Lade-/Entladeleistung (kW), Wirkungsgrad, Strompreis, Einspeisevergütung, Akkupreis (€/kWh). Vorgaben aus `.env`, nichts wird gespeichert.
-- Ergebnis: Größenvergleich (zusätzlich selbst genutzte kWh, Ersparnis €, Amortisation) mit Kurve; eingestellte Größe markiert.
-- Gilt **nur für den gemessenen Zeitraum**. Jahreshochrechnung und Amortisation erst ab 12 Monaten Daten, vorher ausgegraut mit Hinweis.
+- Regler: Kapazität (kWh nutzbar), Lade-/Entladeleistung (kW), Strompreis, Einspeisevergütung, Akkupreis (€/kWh); unter „Weitere Annahmen“: Fixkosten, Wirkungsgrad, Alterung, Lebensdauer, Wartung. Vorgaben aus `.env`, nichts wird gespeichert.
+- **Ehrliche Rechnung über die Lebensdauer** (Änderung 12/2026): Wirkungsgrad AC→AC (Vorgabe 88 %), Eigenverbrauch des Speichers (20 W + 1 W/kWh; aus dem Akku, sonst aus dem Netz), Alterung (2 % der Anfangskapazität pro Jahr), Lebensdauer 15 Jahre, Wartung/Versicherung 1 % der Anschaffung pro Jahr, Anschaffung = 4.000 € fix + 450 €/kWh. Jedes Jahr verläuft wie das gemessene; Preise konstant, keine Zinsen.
+- Ergebnis: Ersparnis im 1. Jahr, Amortisation, Ergebnis nach Lebensdauer (Ersparnis − Anschaffung), Kosten je kWh aus dem Akku; Kurve „Ergebnis nach Lebensdauer je Größe“ mit bester Größe; eingestellte Größe markiert.
+- Lebensdauer-Werte erst ab 12 Monaten Daten, vorher ausgegraut mit Hinweis; dann nur die Ersparnis im gemessenen Zeitraum.
 
 ## Betrieb
 
