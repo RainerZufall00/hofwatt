@@ -1,4 +1,8 @@
-"""Auswertungen für die Oberfläche – Mengen immer als Differenz bereinigter Zählerstände."""
+"""Auswertungen für die Oberfläche – Mengen immer als Differenz bereinigter Zählerstände.
+
+Gelesen werden die Rohwerte (Display) der Zähler; Wandlerfaktor und Zähler-/Wandlertausch rechnet die App selbst ein
+(config.Calibration). So wirkt eine Korrektur des Faktors in der .env auch rückwirkend auf alle gespeicherten Daten.
+"""
 
 import asyncio
 import bisect
@@ -11,13 +15,18 @@ from .series import Counter, clean
 from .vm import VM
 
 SERIES = (("z1", "bezug_kwh"), ("z1", "einspeisung_kwh"), ("z2", "bezug_kwh"), ("z2", "einspeisung_kwh"))
-COUNTERS = '{__name__=~"strom_(bezug|einspeisung)_kwh"}'
+COUNTERS = '{__name__=~"strom_(bezug|einspeisung)_kwh_roh"}'
 MARGIN = 48 * 3600  # so weit vor und nach dem Zeitraum wird gelesen, damit Lücken an den Grenzen interpoliert werden können
 STALE_AFTER = 300
 PREV_WORD = {"day": "gestern", "week": "Vorwoche", "month": "Vormonat", "year": "Vorjahr"}
+PREV_NOUN = {"day": "Vortag", "week": "Vorwoche", "month": "Vormonat", "year": "Vorjahr"}
+PREV_IN = {"day": "am Vortag", "week": "in der Vorwoche", "month": "im Vormonat", "year": "im Vorjahr"}
 AKKU_STEP = 300
 AKKU_CACHE_SECONDS = 600
 FIRST_DATA_CACHE_SECONDS = 600  # nach einem Restore mit älteren Daten erscheinen diese spätestens dann
+CHECK_DAYS = 400  # so weit zurück wird geprüft, ob neue Messwerte zum bisherigen Zählerstand passen
+CHECK_CACHE_SECONDS = 600
+REJECTED_AFTER = 2 * 3600  # so lange dürfen gemessene Werte verworfen werden, bevor die App warnt
 
 
 def _add(*xs):
@@ -26,7 +35,7 @@ def _add(*xs):
 
 
 def _key(metric: dict):
-    return metric.get("zaehler"), metric.get("__name__", "").removeprefix("strom_")
+    return metric.get("zaehler"), metric.get("__name__", "").removeprefix("strom_").removesuffix("_roh")
 
 
 class Service:
@@ -36,6 +45,7 @@ class Service:
         self.clock = clock
         self._first_data: tuple[float, int] | None = None
         self._akku: tuple[float, dict] | None = None
+        self._rejected: tuple[float, list[str]] | None = None
 
     def now(self) -> int:
         return int(self.clock())
@@ -50,7 +60,7 @@ class Service:
         return self._first_data[1]
 
     async def counters(self, start: int, end: int, step: int = 3600) -> dict[tuple, Counter]:
-        """Bereinigte Zählerstände auf dem Raster von (start − MARGIN) bis (end + MARGIN, höchstens jetzt), plus `end` selbst."""
+        """Bereinigte echte Zählerstände auf dem Raster von (start − MARGIN) bis (end + MARGIN, höchstens jetzt), plus `end` selbst."""
         grid_start = (start - MARGIN) // step * step
         grid_end = min(end + MARGIN, self.now()) // step * step
         times = list(range(grid_start, grid_end + 1, step))
@@ -63,10 +73,11 @@ class Service:
             for metric, v in await self.vm.instant(f"last_over_time({COUNTERS}[15m]) keep_metric_names", end):
                 if _key(metric) in raw:
                     raw[_key(metric)][end] = v
-        return {
-            k: clean(times, raw[k], self.s.max_kw, [(sw.since, sw.offset) for sw in self.s.swaps if (sw.zaehler, sw.metric) == k])
-            for k in SERIES
-        }
+        out = {}
+        for k in SERIES:
+            cal = self.s.calibrations[k]
+            out[k] = clean(times, {t: cal.real(t, v) for t, v in raw[k].items() if v > 0}, self.s.max_kw)
+        return out
 
     @staticmethod
     def totals(c: dict[tuple, Counter], t0: int, t1: int) -> dict:
@@ -131,12 +142,18 @@ class Service:
         prev_complete = first is not None and first <= prev.start  # nur mit vollständig gemessenem Vorzeitraum vergleichen
         if prev_complete and cur["einspeisung"] is not None and before["einspeisung"] and before["einspeisung"] > 0.5:
             pct = (cur["einspeisung"] / before["einspeisung"] - 1) * 100
-        if pct is None:
-            text = "kein Vergleich möglich (keine Daten im Vorzeitraum)"
-        else:
+        if pct is not None:
             n = local(now)
             when = (f" bis {n:%H:%M} Uhr" if unit == "day" else " zum gleichen Zeitpunkt") if running else ""
             text = f"{'+' if pct >= 0 else '−'}{abs(pct):.0f} % ggü. {PREV_WORD[unit]}{when}"
+        elif not prev_complete:
+            text = f"kein Vergleich möglich ({PREV_NOUN[unit]} nicht vollständig gemessen)"
+        elif cur["einspeisung"] is None:
+            text = "kein Vergleich möglich (keine Daten in diesem Zeitraum)"
+        elif before["einspeisung"] is None:
+            text = f"kein Vergleich möglich (keine Daten {PREV_IN[unit]})"
+        else:
+            text = f"kein Vergleich möglich ({PREV_NOUN[unit]} ohne Einspeisung)"
 
         nxt = shift(unit, anchor, 1)
         return {
@@ -156,16 +173,18 @@ class Service:
 
     async def live(self) -> dict:
         now = self.now()
-        values, seen, power = await asyncio.gather(
-            self.vm.instant('last_over_time({__name__=~"strom_(bezug|einspeisung)_kwh(_roh)?"}[1d]) keep_metric_names', now),
+        values, seen, power, rejected = await asyncio.gather(
+            self.vm.instant(f"last_over_time({COUNTERS}[1d]) keep_metric_names", now),
             self.vm.instant(f"tlast_over_time({COUNTERS}[1d]) keep_metric_names", now),
-            self.vm.instant("last_over_time(strom_leistung_w[1m])", now),
+            self.vm.instant("last_over_time(strom_leistung_w_roh[1m])", now),
+            self.rejected(),
         )
-        meters = {z: {"zaehler": z, "faktor": self.s.factors[z], "last_seen": None} for z in ("z1", "z2")}
+        meters = {z: {"zaehler": z, "faktor": self.s.factor_at(z, now), "last_seen": None} for z in ("z1", "z2")}
         for metric, v in values:
             z, name = _key(metric)
             if z in meters:
-                meters[z][name] = v
+                meters[z][name + "_roh"] = v
+                meters[z][name] = v * meters[z]["faktor"]  # Stand dieses Zählers (Display × Faktor), wie er am Gerät abzulesen ist
         for metric, t in seen:
             z = metric.get("zaehler")
             if z in meters:
@@ -174,6 +193,7 @@ class Service:
         for metric, w in power:
             z = metric.get("zaehler")
             if z in meters:
+                w *= meters[z]["faktor"]
                 watts[z] = -w if z in self.s.inverted_power else w
         live_power = None
         if len(watts) == 2:  # nur anzeigen, wenn beide Zähler Leistung liefern (mit PIN)
@@ -188,7 +208,22 @@ class Service:
             "power": live_power,
             "meters": list(meters.values()),
             "stale": [z for z, m in meters.items() if not m["last_seen"] or now - m["last_seen"] > STALE_AFTER],
+            "rejected": rejected,
         }
+
+    async def rejected(self) -> list[str]:
+        """Zähler, deren aktuelle Messwerte nicht zum bisherigen Zählerstand passen und deshalb verworfen werden –
+        meist ein Zählertausch, der noch nicht in HOFWATT_ZAEHLERTAUSCH eingetragen ist."""
+        now = self.now()
+        if self._rejected and now - self._rejected[0] < CHECK_CACHE_SECONDS:
+            return self._rejected[1]
+        c = await self.counters(now - CHECK_DAYS * 86400, now)
+        bad = sorted({
+            z for (z, _), counter in c.items()
+            if counter.last_raw is not None and (counter.last_known is None or counter.last_raw - counter.last_known > REJECTED_AFTER)
+        })
+        self._rejected = (now, bad)
+        return bad
 
     async def akku(self) -> dict:
         now = self.now()

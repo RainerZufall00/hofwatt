@@ -40,6 +40,7 @@ services:
       MQTT_PASSWORD: ${MQTT_PASSWORD}
       HOFWATT_FAKTOR_Z1: ${HOFWATT_FAKTOR_Z1:-50}
       HOFWATT_FAKTOR_Z2: ${HOFWATT_FAKTOR_Z2:-50}
+      HOFWATT_LEISTUNG_INVERTIERT: ${HOFWATT_LEISTUNG_INVERTIERT:-}
     volumes:
       - ./telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
     depends_on: [mosquitto, victoriametrics]

@@ -41,7 +41,7 @@ Alles läuft als `docker compose` auf der Synology DS220+ (x86). Home Assistant 
 | Dienst | Aufgabe |
 |---|---|
 | mosquitto | eigener Broker, eigener User; unabhängig von Home Assistant |
-| telegraf | `tele/hofwatt_z1/SENSOR` u. a. → VictoriaMetrics; verwirft Werte ≤ 0; rechnet Wandlerfaktor ein |
+| telegraf | `tele/hofwatt_z1/SENSOR` u. a. → VictoriaMetrics; verwirft Werte ≤ 0; schreibt Rohwerte und (für Fremdwerkzeuge) Werte × aktuellem Faktor |
 | victoriametrics | Zeitreihen-DB, `-retentionPeriod=100y` |
 | backup | nächtlicher Voll-Export (verlustfrei) + CSV, Rotation 14 täglich / 12 monatlich |
 | hofwatt-app | Web-Oberfläche, nur lesend über `/api/v1/query(_range)` |
@@ -51,13 +51,15 @@ Kein Grafana (README beschreibt die spätere Anbindung).
 ## Datenmodell
 
 - Tasmota sendet **Rohwerte** (1:1 wie auf dem Zählerdisplay).
-- Telegraf schreibt **beides**: echte Werte (× Faktor) und Rohwerte.
+- Telegraf schreibt **beides**: Rohwerte und Werte × aktuellem Faktor.
+- **Maßgeblich sind die Rohwerte.** Die App rechnet Faktor und Zähler-/Wandlertausch selbst ein (Änderung 12/2026): Eine Korrektur des Faktors in der `.env` wirkt rückwirkend, ein späterer Faktorwechsel bricht die Zeitreihe nicht.
 
 ```
-strom_bezug_kwh{zaehler="z1|z2"}          # echt (× Faktor)
-strom_einspeisung_kwh{zaehler="z1|z2"}    # z1 = Überschuss, z2 = Volleinspeisung
-strom_leistung_w{zaehler="z1|z2"}         # vorzeichenbehaftet, Vorzeichen prüfen
-strom_bezug_kwh_roh / strom_einspeisung_kwh_roh / strom_leistung_w_roh
+strom_bezug_kwh_roh{zaehler="z1|z2"}         # Display-Wert, Grundlage der App
+strom_einspeisung_kwh_roh{zaehler="z1|z2"}   # z1 = Überschuss, z2 = Volleinspeisung
+strom_leistung_w_roh{zaehler="z1|z2"}        # vorzeichenbehaftet, wie vom Zähler
+strom_bezug_kwh / strom_einspeisung_kwh      # × Faktor zum Zeitpunkt des Speicherns (für Grafana)
+strom_leistung_w                             # × Faktor, + Bezug / − Einspeisung (HOFWATT_LEISTUNG_INVERTIERT berücksichtigt)
 ```
 
 Offen gehalten für später: `strom_erzeugung_kwh{anlage="…"}` (falls die PV-Erzeugung je gemessen wird).
@@ -67,7 +69,8 @@ Offen gehalten für später: `strom_erzeugung_kwh{anlage="…"}` (falls die PV-E
 - Mengen = **Differenz von Zählerständen**, nie Summe von Leistungswerten.
 - Intervallgrenzen in **Europe/Berlin** (Mitternacht lokal, korrekt über Sommer-/Winterzeit). Backend holt stündliche Stützwerte und rechnet die Grenzen selbst.
 - **Rückgänge** im Zählerstand werden ignoriert (Delta = 0, weiter vom bisherigen Maximum).
-- **Zählertausch** wird explizit konfiguriert (Datum + alter Endstand), keine Heuristik.
+- **Wandlerfaktor**: `HOFWATT_FAKTOR_Zx` ist der aktuelle Faktor; eine Korrektur gilt für alle Daten.
+- **Zähler- und Wandlertausch** werden explizit konfiguriert (`HOFWATT_ZAEHLERTAUSCH`: Zeitpunkt, Ausbau-/Einbaustände, ggf. alter Faktor), keine Heuristik. Die App setzt den echten Zählerstand nahtlos fort. Passen neue Werte nicht zum bisherigen Stand (Tausch nicht eingetragen), zeigt die App einen Hinweis.
 - **Datenlücken** an Grenzen: linear interpolieren, betroffene Balken markieren („enthält Schätzung“).
 - Beginnt die Messung mitten im Zeitraum (oder ist der Lesekopf gerade offline), zählt der vorhandene Teil. Der %-Vergleich erscheint nur, wenn der Vorzeitraum vollständig gemessen ist.
 - **Netzbezug gesamt** = Bezug Z1 + Bezug Z2 (Z2 = Standby der Wechselrichter), aufgeschlüsselt anzeigen.

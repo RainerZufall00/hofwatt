@@ -1,7 +1,11 @@
 import asyncio
+import bisect
+import json
 from datetime import date, datetime
 
-from hofwatt.config import load_settings
+import pytest
+
+from hofwatt.config import ConfigError, load_settings
 from hofwatt.periods import TZ, period, same_span_end, shift, ts_of
 from hofwatt.series import clean
 from hofwatt.service import Service
@@ -78,11 +82,6 @@ def test_clean_leading_and_trailing_unknown():
     assert c.delta(10800, 14400)[0] is None
 
 
-def test_clean_meter_swap_offset():
-    c = clean(T[:4], {0: 1000, 3600: 1010, 7200: 5, 10800: 15}, max_kw=200, offsets=[(7200, 1015)])
-    assert c.delta(0, 10800)[0] == 30
-
-
 def test_clean_small_upward_spike_does_not_block_following_values():
     # 5-Minuten-Raster, 2 kW: ein Ausreißer von +15 kWh liegt unter max_kw × 5 Min und darf trotzdem nicht übernommen werden
     times = [i * 300 for i in range(100)]
@@ -99,30 +98,37 @@ def test_clean_small_upward_spike_does_not_block_following_values():
 # ---------- Auswertung mit Fake-Datenbank ----------
 
 class FakeVM:
-    """Liefert last_over_time-Semantik aus Minutenwerten."""
+    """Liefert last_over_time-Semantik aus Minutenwerten (Rohwerte, Metriknamen mit _roh)."""
 
     def __init__(self, samples):
         self.samples = samples  # {(zaehler, name): [(ts, wert), ...]} aufsteigend
 
+    @staticmethod
+    def _last_row(rows, t0, t1):
+        i = bisect.bisect_right(rows, (t1, float("inf"))) - 1
+        return rows[i] if i >= 0 and rows[i][0] > t0 else None
+
     def _last(self, rows, t0, t1):
-        hit = [v for ts, v in rows if t0 < ts <= t1]
-        return hit[-1] if hit else None
+        row = self._last_row(rows, t0, t1)
+        return row and row[1]
 
     async def range(self, query, start, end, step):
         out = []
         for (z, name), rows in self.samples.items():
             vals = {t: v for t in range(start, end + 1, step) if (v := self._last(rows, t - step, t)) is not None}
-            out.append(({"__name__": f"strom_{name}", "zaehler": z}, vals))
+            out.append(({"__name__": f"strom_{name}_roh", "zaehler": z}, vals))
         return out
 
     async def instant(self, query, ts=None):
         if "tfirst_over_time" in query:
             return [({}, min(rows[0][0] for rows in self.samples.values()))]
+        if "leistung" in query:
+            return [({"__name__": "strom_leistung_w_roh", "zaehler": z}, -100.0) for z in ("z1", "z2")]
         out = []
         for (z, name), rows in self.samples.items():
-            v = self._last(rows, ts - 900, ts)
-            if v is not None:
-                out.append(({"__name__": f"strom_{name}", "zaehler": z}, v))
+            row = self._last_row(rows, ts - 900, ts)
+            if row:
+                out.append(({"__name__": f"strom_{name}_roh", "zaehler": z}, row[0] if "tlast" in query else row[1]))
         return out
 
 
@@ -139,8 +145,11 @@ def make_samples(start, end, kw_einsp=10.0, kw_bezug=2.0, gap=None, zero_at=None
     return s
 
 
-def service_at(samples, now_dt):
-    return Service(FakeVM(samples), load_settings({}), clock=lambda: now_dt.timestamp())
+FACTOR_1 = {"HOFWATT_FAKTOR_Z1": "1", "HOFWATT_FAKTOR_Z2": "1"}  # Rohwert = echter Wert, damit die Zahlen lesbar bleiben
+
+
+def service_at(samples, now_dt, **env):
+    return Service(FakeVM(samples), load_settings({**FACTOR_1, **env}), clock=lambda: now_dt.timestamp())
 
 
 def test_overview_day_with_gap_and_glitch():
@@ -190,7 +199,7 @@ def test_first_data_is_refreshed_after_restore():
     now = datetime(2026, 10, 13, 11, 42, tzinfo=TZ).timestamp()
     clock = [now]
     vm = FakeVM(make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 11)))
-    svc = Service(vm, load_settings({}), clock=lambda: clock[0])
+    svc = Service(vm, load_settings(FACTOR_1), clock=lambda: clock[0])
     assert asyncio.run(svc.first_data()) == ts_of(date(2026, 10, 10))
     vm.samples = make_samples(ts_of(date(2026, 10, 1)), ts_of(date(2026, 10, 13), 11))  # Restore mit älteren Daten
     clock[0] += 11 * 60
@@ -222,3 +231,86 @@ def test_akku_series():
     res = asyncio.run(svc.akku())
     assert res["available"] and not res["full"]
     assert abs(sum(res["ueber"]) - 10 * (res["days"] * 24)) < 1
+
+
+# ---------- Wandlerfaktor, Zähler- und Wandlertausch ----------
+
+def test_factor_correction_applies_to_all_stored_data():
+    # Faktor nachträglich von 1 auf 40 korrigiert: alle Mengen ×40, ohne Sprung oder verworfene Werte
+    samples = make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 12), kw_einsp=2.0)  # 2 kW × 40 = 80 kW
+    now = datetime(2026, 10, 13, 11, 42, tzinfo=TZ)
+    res = asyncio.run(service_at(samples, now, HOFWATT_FAKTOR_Z2="40").overview("day", date(2026, 10, 12)))
+    assert abs(res["totals"]["voll"] - 48 * 40) < 5
+    assert abs(res["totals"]["ueber"] - 48) < 0.5  # Zähler 1 unverändert
+    live = asyncio.run(service_at(samples, now, HOFWATT_FAKTOR_Z2="40").live())
+    z2 = live["meters"][1]
+    assert z2["faktor"] == 40 and abs(z2["einspeisung_kwh"] - z2["einspeisung_kwh_roh"] * 40) < 1e-6
+
+
+def _swap_samples(swap_at, new_start=0.5):
+    """Zähler 1 wird um `swap_at` getauscht: alter Zähler endet, neuer beginnt bei `new_start` (Display)."""
+    start = ts_of(date(2026, 10, 10))
+    s = make_samples(start, ts_of(date(2026, 10, 13), 12))
+    for key in [("z1", "bezug_kwh"), ("z1", "einspeisung_kwh")]:
+        rows = s[key]
+        end_old = [v for t, v in rows if t < swap_at][-1]
+        s[key] = [(t, v) if t < swap_at else (t, new_start + v - end_old) for t, v in rows if not swap_at <= t < swap_at + 1800]
+    old = {k[1]: [v for t, v in s[k] if t < swap_at][-1] for k in [("z1", "bezug_kwh"), ("z1", "einspeisung_kwh")]}
+    return s, old
+
+
+def test_meter_swap_keeps_totals_continuous():
+    swap_at = ts_of(date(2026, 10, 12), 10)
+    samples, old = _swap_samples(swap_at)
+    change = [{"zaehler": "z1", "ab": "2026-10-12 10:00", "alt": old, "neu": {"bezug_kwh": 0.5, "einspeisung_kwh": 0.5}}]
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ), HOFWATT_ZAEHLERTAUSCH=json.dumps(change))
+    day = asyncio.run(svc.overview("day", date(2026, 10, 12)))
+    assert abs(day["totals"]["ueber"] - 240) < 6  # nur die halbe Stunde ohne Zähler fehlt (wird geschätzt)
+    assert abs(day["totals"]["bezug"] - 48) < 2
+    assert asyncio.run(svc.rejected()) == []
+
+
+def test_meter_swap_without_entry_is_reported():
+    swap_at = ts_of(date(2026, 10, 12), 10)
+    samples, _ = _swap_samples(swap_at)
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ))
+    assert asyncio.run(svc.rejected()) == ["z1"]
+    assert asyncio.run(svc.live())["rejected"] == ["z1"]
+
+
+def test_transformer_change_switches_factor_from_date():
+    # Wandler von Zähler 2 am 12.10. um 0 Uhr getauscht: vorher Faktor 1, jetzt Faktor 2 – gleicher Zähler zählt weiter
+    swap_at = ts_of(date(2026, 10, 12))
+    samples = make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 12))
+    rows = samples[("z2", "einspeisung_kwh")]
+    at_swap = [v for t, v in rows if t <= swap_at][-1]
+    samples[("z2", "einspeisung_kwh")] = [(t, v if t <= swap_at else at_swap + (v - at_swap) / 2) for t, v in rows]
+    stand = {"bezug_kwh": 10.0, "einspeisung_kwh": at_swap}
+    change = [{"zaehler": "z2", "ab": "2026-10-12T00:00:00+02:00", "faktor_alt": 1, "alt": stand}]
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ), HOFWATT_ZAEHLERTAUSCH=json.dumps(change), HOFWATT_FAKTOR_Z2="2")
+    for d in (date(2026, 10, 11), date(2026, 10, 12)):  # vor und nach dem Tausch je 240 kWh
+        assert abs(asyncio.run(svc.overview("day", d))["totals"]["voll"] - 240) < 0.5
+    assert asyncio.run(svc.live())["meters"][1]["faktor"] == 2
+
+
+@pytest.mark.parametrize("entry, message", [
+    ({"zaehler": "z3", "ab": "2028-05-02", "faktor_alt": 2, "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}}, "z1 oder z2"),
+    ({"zaehler": "z1", "ab": "2028-05-02", "faktor_alt": 2}, "alt"),
+    ({"zaehler": "z1", "ab": "2028-05-02", "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}}, "weder"),
+])
+def test_meter_change_config_errors_are_readable(entry, message):
+    with pytest.raises(ConfigError, match=message):
+        load_settings({"HOFWATT_ZAEHLERTAUSCH": json.dumps([entry])})
+
+
+def test_calibration_with_two_changes():
+    # Faktor 50 → Wandlertausch auf 40 → Zählertausch (Faktor bleibt 40)
+    change = [
+        {"zaehler": "z1", "ab": "2027-01-01", "faktor_alt": 50, "alt": {"bezug_kwh": 100, "einspeisung_kwh": 200}},
+        {"zaehler": "z1", "ab": "2028-01-01", "alt": {"bezug_kwh": 150, "einspeisung_kwh": 260}, "neu": {"bezug_kwh": 0, "einspeisung_kwh": 0}},
+    ]
+    cal = load_settings({"HOFWATT_FAKTOR_Z1": "40", "HOFWATT_ZAEHLERTAUSCH": json.dumps(change)}).calibrations[("z1", "bezug_kwh")]
+    t1, t2 = ts_of(date(2027, 1, 1)), ts_of(date(2028, 1, 1))
+    assert cal.real(t1 - 1, 100) == 5000 == cal.real(t1, 100)  # nahtlos beim Wandlertausch
+    assert cal.real(t2 - 1, 150) == 5000 + 50 * 40 == cal.real(t2, 0)  # nahtlos beim Zählertausch
+    assert cal.factor_at(t1 - 1) == 50 and cal.factor_at(t2) == 40

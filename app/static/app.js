@@ -175,6 +175,10 @@ const HW = (() => {
         const since = l.meters.filter(m => l.stale.includes(m.zaehler) && m.last_seen).map(m => m.last_seen);
         showBanner('live', `${names} ${l.stale.length > 1 ? 'senden' : 'sendet'} gerade keine Daten${since.length ? ` (zuletzt ${HW.timeStr(Math.min(...since))} Uhr)` : ''}. Lesekopf und WLAN prüfen.`);
       } else hideBanner('live');
+      if (l.rejected && l.rejected.length) {
+        const names = l.rejected.map(z => (z === 'z1' ? 'Zähler 1' : 'Zähler 2')).join(' und ');
+        showBanner('rejected', `Die neuen Werte von ${names} passen nicht zum bisherigen Zählerstand und werden nicht mitgezählt. Wurde der Zähler getauscht? Dann den Tausch in der .env eintragen (README, „Zählertausch“).`);
+      } else hideBanner('rejected');
       tickAgo();
     } catch (e) {
       if (!banners.overview) showBanner('live', e.message);

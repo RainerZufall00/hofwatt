@@ -72,7 +72,7 @@ window.HWAkku = (() => {
           <li>Grundlage sind die gemessenen Werte von Zähler 1 im 5-Minuten-Raster (Überschuss und Netzbezug), höchstens die letzten 12 Monate.</li>
           <li>Der Akku lädt nur aus Überschuss und entlädt nur, wenn sonst Strom aus dem Netz kommen würde. Kein Laden aus dem Netz.</li>
           <li>Ersparnis = vermiedener Strombezug × Strompreis − entgangene Einspeisevergütung.</li>
-          <li>Nicht berücksichtigt: Alterung des Akkus, Wartung, Förderung, Leistungspreise. Übliche Lebensdauer: ca. 15 Jahre.</li>
+          <li>Nicht berücksichtigt: Alterung des Akkus (meist 1–2 % weniger Kapazität pro Jahr), Zinsen, Wartung, Förderung, Leistungspreise. Übliche Lebensdauer: ca. 15 Jahre.</li>
           <li>Der Netzbezug von Zähler 2 (Standby der Volleinspeisung) kann ein Akku hinter Zähler 1 nicht abdecken.</li>
         </ul>
       </details>`;
@@ -119,8 +119,8 @@ window.HWAkku = (() => {
     set('bezug', `${HW.energyStr(b0)} → ${HW.energyStr(b1)}`);
     set('ueber', `${HW.energyStr(u0)} → ${HW.energyStr(u1)}`);
     const verdict = !data.full ? '' : s.payback == null ? ' Er hätte sich nicht bezahlt gemacht.'
-      : s.payback <= 10 ? ` Bei ${HW.eur(s.invest)} Anschaffung wäre er nach etwa ${HW.num(s.payback)} Jahren bezahlt – das lohnt sich.`
-      : s.payback <= 15 ? ` Bei ${HW.eur(s.invest)} Anschaffung wäre er nach etwa ${HW.num(s.payback)} Jahren bezahlt – knapp innerhalb der Lebensdauer.`
+      : s.payback <= 10 ? ` Bei ${HW.eur(s.invest)} Anschaffung wäre er nach etwa ${HW.num(s.payback)} Jahren bezahlt – das spricht für einen Akku (ohne Alterung und Zinsen gerechnet).`
+      : s.payback <= 15 ? ` Bei ${HW.eur(s.invest)} Anschaffung wäre er nach etwa ${HW.num(s.payback)} Jahren bezahlt – knapp innerhalb der Lebensdauer, mit Alterung und Zinsen eher nicht.`
       : ` Bei ${HW.eur(s.invest)} Anschaffung bräuchte er etwa ${HW.num(s.payback)} Jahre – länger, als ein Akku hält.`;
     $('.ak-sentence').innerHTML = `Ein Akku mit <b>${HW.num(p.cap)} kWh</b> hätte ${periodTxt} <b>${HW.energyStr(s.discharged)}</b> Strom vom Mittag in den Abend verschoben und <b>${HW.eur(s.eurSaved)}</b> gespart.${verdict}`;
     set('curvesub', `Ersparnis ${periodTxt} nach Akkugröße – ab wann bringt mehr Kapazität kaum noch etwas?`);
@@ -143,7 +143,7 @@ window.HWAkku = (() => {
       el('text', { x: padL - 6, y: sy(v) + 4, 'text-anchor': 'end', class: 'hw-axis' }, svg).textContent = HW.num(v);
     }
     el('text', { x: 4, y: 12, class: 'hw-axis hw-unit' }, svg).textContent = '€';
-    [10, 50, 100, 150, 200].forEach(c => { el('text', { x: sx(c), y: H - 8, 'text-anchor': c === 200 ? 'end' : 'middle', class: 'hw-axis' }, svg).textContent = c + (c === 200 ? ' kWh' : ''); });
+    (W < 420 ? [10, 50, 100, 200] : [10, 50, 100, 150, 200]).forEach(c => { el('text', { x: sx(c), y: H - 8, 'text-anchor': c === 200 ? 'end' : 'middle', class: 'hw-axis' }, svg).textContent = c + (c === 200 ? ' kWh' : ''); });
     el('path', { d: curve.map((c, i) => `${i ? 'L' : 'M'}${sx(c.cap)},${sy(c.eurSaved)}`).join(' '), class: 'hw-curveline' }, svg);
     const selX = sx(Math.min(200, Math.max(10, sel.cap)));
     el('line', { x1: selX, x2: selX, y1: padT, y2: H - padB, class: 'hw-selline' }, svg);

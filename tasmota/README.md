@@ -1,7 +1,7 @@
 # Tasmota-Einrichtung (Hichi IR WiFi)
 
 Ein Hichi-Kopf pro Zähler. Die Köpfe senden **Rohwerte** – also genau das, was auf dem Zählerdisplay steht.
-Den Wandlerfaktor rechnet Telegraf ein (`HOFWATT_FAKTOR_Z1` / `HOFWATT_FAKTOR_Z2` in der `.env`).
+Den Wandlerfaktor rechnet Hofwatt ein (`HOFWATT_FAKTOR_Z1` / `HOFWATT_FAKTOR_Z2` in der `.env`).
 
 ## 1. WLAN und MQTT
 
@@ -20,9 +20,9 @@ In der Tasmota-Weboberfläche des Kopfs:
 
 ## 2. Script
 
-**Werkzeuge → Script bearbeiten**, Haken bei „Script enable“, Inhalt aus [`z1.tas`](z1.tas) bzw. [`z2.tas`](z2.tas) einfügen, speichern.
+**Werkzeuge → Script bearbeiten**, Haken bei „Script enable“, Inhalt aus [`zaehler.tas`](zaehler.tas) einfügen, speichern.
 
-Beide Scripts sind gleich und nutzen den Meter-Namen `SML`. Welcher Zähler es ist, ergibt sich aus dem MQTT-Topic.
+Das Script ist für beide Köpfe gleich und nutzt den Meter-Namen `SML`. Welcher Zähler es ist, ergibt sich aus dem MQTT-Topic.
 
 Der Empfangspin steht in der Zeile `+1,3,s,0,9600,SML` (hier GPIO3). Bei manchen Hichi-Versionen ist es ein anderer Pin – siehe Aufdruck bzw. Herstellerangabe.
 
@@ -32,6 +32,7 @@ In der Tasmota-Hauptseite müssen Bezug, Einspeisung und Leistung erscheinen. Da
 
 1. **Zählerstand vergleichen:** Der Wert „Bezug“ in Tasmota muss exakt der Anzeige 1.8.0 am Zähler entsprechen (ohne Faktor).
 2. **Vorzeichen der Leistung prüfen:** Bei Einspeisung sollte `Leistung` **negativ** sein, bei Bezug positiv. Ist es bei einem Zähler umgekehrt, in der `.env` eintragen: `HOFWATT_LEISTUNG_INVERTIERT=z2` (bzw. `z1` oder `z1,z2`).
-3. **Telegraf/Datenbank:** `http://<synology>:<VM_PORT>/api/v1/query?query=strom_bezug_kwh` muss den Wert × Faktor zeigen.
+3. **Telegraf/Datenbank:** `http://<synology>:<VM_PORT>/api/v1/query?query=strom_bezug_kwh_roh` muss den Display-Wert zeigen.
+4. **Wandlerfaktor prüfen (nach ein bis zwei Tagen):** Die Tageswerte in der App müssen zur Anlage passen – 40 kWp Volleinspeisung liefern im Winter etwa 10–60 kWh am Tag, im Sommer höchstens etwa 250 kWh. Rund 50-mal zu viel heißt: Das Display zeigt schon echte Werte, Faktor 1 eintragen. Ein falscher Faktor lässt sich jederzeit in der `.env` korrigieren, die App rechnet dann alle Daten neu (siehe README).
 
 Ohne PIN zeigt der Zähler keine Leistung (16.7.0) und ggf. gerundete Zählerstände. Die PIN gibt es beim Messstellenbetreiber; eingegeben wird sie mit der Taschenlampe an der optischen Schnittstelle.

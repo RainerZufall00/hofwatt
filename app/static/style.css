@@ -28,7 +28,7 @@ nav.tabs button.is-active { color: var(--text); border-bottom-color: var(--accen
 .pnav { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: flex-end; min-width: 280px; }
 .pnav button { width: 48px; height: 48px; border-radius: 12px; border: 1px solid var(--grid); background: var(--surface); font-size: 20px; cursor: pointer; color: var(--text); }
 .pnav button:disabled { opacity: .3; cursor: default; }
-.plabel { flex: 1; max-width: 380px; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; color: var(--text); background: none; border: 1px solid transparent; border-radius: 12px; cursor: pointer; padding: 4px 8px; }
+.plabel { flex: 1; max-width: 460px; white-space: nowrap; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; color: var(--text); background: none; border: 1px solid transparent; border-radius: 12px; cursor: pointer; padding: 4px 8px; }
 .plabel svg { width: 20px; height: 20px; color: var(--accent); flex: none; }
 @media (hover: hover) { .plabel:hover { border-color: var(--grid); background: var(--surface); } }
 .pnav .today { width: auto; padding: 0 14px; font: inherit; font-weight: 600; font-size: 15px; color: var(--accent); }
