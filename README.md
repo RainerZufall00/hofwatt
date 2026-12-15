@@ -205,7 +205,7 @@ Grafana (z. B. als eigener Container) → **Verbindungen → Datenquelle hinzuf�
 | `HOFWATT_ZAEHLERTAUSCH` | Zähler- und Wandlertausche, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md) |
 | `HOFWATT_STROMPREIS_CT`, `HOFWATT_EINSPEISEVERGUETUNG_CT` | Tarife (netto), Vorgaben für den Akku-Rechner |
 | `HOFWATT_AKKUPREIS_EUR_KWH`, `HOFWATT_AKKU_FIXKOSTEN_EUR` | Akkupreis: Fixkosten + Preis je kWh nutzbarer Kapazität (netto, inkl. Einbau) |
-| `HOFWATT_AKKU_ALTERUNG_PROZENT`, `HOFWATT_AKKU_LEBENSDAUER_JAHRE`, `HOFWATT_AKKU_WARTUNG_PROZENT` | Annahmen für die Rechnung über die Lebensdauer (Erläuterung in `.env.example` und in der App unter „Wie wird gerechnet?“) |
+| `HOFWATT_AKKU_ALTERUNG_PROZENT`, `HOFWATT_AKKU_LEBENSDAUER_JAHRE`, `HOFWATT_AKKU_LAUFENDE_KOSTEN_PROZENT` | Annahmen für die Rechnung über die Lebensdauer (Erläuterung in `.env.example` und in der App unter „Wie wird gerechnet?“) |
 | `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_MONTHLY` | Aufbewahrung der Voll-Backups |
 
 Nach einer Änderung: `./deploy.sh`.

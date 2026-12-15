@@ -132,5 +132,5 @@ def load_settings(env=os.environ) -> Settings:
         battery_fix_eur=float(env.get("HOFWATT_AKKU_FIXKOSTEN_EUR", "4000")),
         ageing_pct=float(env.get("HOFWATT_AKKU_ALTERUNG_PROZENT", "2")),
         life_years=float(env.get("HOFWATT_AKKU_LEBENSDAUER_JAHRE", "15")),
-        opex_pct=float(env.get("HOFWATT_AKKU_WARTUNG_PROZENT", "1")),
+        opex_pct=float(env.get("HOFWATT_AKKU_LAUFENDE_KOSTEN_PROZENT", "0.5")),
     )

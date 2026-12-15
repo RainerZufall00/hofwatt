@@ -232,7 +232,7 @@ def test_akku_series():
     assert res["available"] and not res["full"]
     assert abs(sum(res["ueber"]) - 10 * (res["days"] * 24)) < 1
     assert res["defaults"] == {"price_ct": 28, "feedin_ct": 7.5, "battery_eur_kwh": 450, "battery_fix_eur": 4000,
-                               "ageing_pct": 2, "life_years": 15, "opex_pct": 1}
+                               "ageing_pct": 2, "life_years": 15, "opex_pct": 0.5}
 
 
 # ---------- Wandlerfaktor, Zähler- und Wandlertausch ----------

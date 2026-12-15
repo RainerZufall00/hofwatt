@@ -1,9 +1,9 @@
 // Hofwatt – „Lohnt sich ein Akku?“: Simulation im Browser auf den gemessenen 5-Minuten-Werten von Zähler 1,
-// hochgerechnet über die Lebensdauer mit Alterung, Eigenverbrauch des Speichers und Wartung.
+// hochgerechnet über die Lebensdauer mit Alterung, Eigenverbrauch des Speichers und laufenden Kosten.
 window.HWAkku = (() => {
   let data = null, loadedAt = 0, mounted = false;
   const cache = new Map();
-  const p = { cap: 30, power: 15, eff: 0.88, price: 28, feedin: 7.5, costPerKwh: 450, fixCost: 4000, ageing: 2, life: 15, opex: 1 };
+  const p = { cap: 30, power: 15, eff: 0.88, price: 28, feedin: 7.5, costPerKwh: 450, fixCost: 4000, ageing: 2, life: 15, opex: 0.5 };
   const SLIDERS = [
     { k: 'cap', label: 'Akkugröße (nutzbar)', min: 5, max: 200, step: 5, fmt: v => `${HW.num(v)} kWh` },
     { k: 'power', label: 'Lade-/Entladeleistung', min: 5, max: 100, step: 5, fmt: v => `${HW.num(v)} kW` },
@@ -16,7 +16,7 @@ window.HWAkku = (() => {
     { k: 'eff', label: 'Wirkungsgrad (Laden + Entladen)', min: 0.8, max: 0.95, step: 0.01, fmt: v => `${HW.num(v * 100)} %` },
     { k: 'ageing', label: 'Alterung (Kapazitätsverlust pro Jahr)', min: 0, max: 4, step: 0.5, fmt: v => `${HW.num(v, 1)} %` },
     { k: 'life', label: 'Lebensdauer', min: 8, max: 20, step: 1, fmt: v => `${HW.num(v)} Jahre` },
-    { k: 'opex', label: 'Wartung, Versicherung, Reparaturen (von der Anschaffung)', min: 0, max: 3, step: 0.5, fmt: v => `${HW.num(v, 1)} %/Jahr` },
+    { k: 'opex', label: 'Versicherung und Reparaturen nach der Garantie (von der Anschaffung)', min: 0, max: 3, step: 0.25, fmt: v => `${HW.num(v, 2)} %/Jahr` },
   ];
   const ALL = [...SLIDERS, ...MORE];
   const CURVE = Array.from({ length: 20 }, (_, i) => (i + 1) * 10);
@@ -49,7 +49,7 @@ window.HWAkku = (() => {
     return r;
   }
 
-  // Ersparnis in € für eine Energiebilanz (gemessener Zeitraum), ohne Wartung
+  // Ersparnis in € für eine Energiebilanz (gemessener Zeitraum), ohne laufende Kosten
   const value = e => (e.discharged * p.price - e.charged * p.feedin - e.standbyGrid * p.price) / 100;
 
   // Ergebnis für eine Akkugröße. Mit 12 Monaten Daten zusätzlich über die Lebensdauer: Die Kapazität sinkt jedes Jahr
@@ -89,7 +89,7 @@ window.HWAkku = (() => {
     root.innerHTML = `
       <div class="ak-head">
         <h2 class="ak-title">Lohnt sich ein Akku?</h2>
-        <p class="ak-intro">Wir spielen durch, was ein Akku mit den <b>echten Messwerten</b> vom Hof gebracht hätte: Er lädt mit dem Überschuss vom Mittag und liefert den Strom, wenn der Hof sonst aus dem Netz kaufen müsste. Gerechnet wird ehrlich – mit Verlusten, Eigenverbrauch, Alterung und Wartung.</p>
+        <p class="ak-intro">Wir spielen durch, was ein Akku mit den <b>echten Messwerten</b> vom Hof gebracht hätte: Er lädt mit dem Überschuss vom Mittag und liefert den Strom, wenn der Hof sonst aus dem Netz kaufen müsste. Gerechnet wird ehrlich – mit Verlusten, Eigenverbrauch, Alterung und laufenden Kosten.</p>
         <p class="ak-basis" data-r="basis"></p>
       </div>
       <p class="ak-sentence"></p>
@@ -127,9 +127,10 @@ window.HWAkku = (() => {
           <li><b>Eigenverbrauch des Speichers</b> (Steuerung, Batteriemanagement, Klimatisierung): angenommen ${STANDBY_W_BASE} W + ${STANDBY_W_PER_KWH} W je kWh Kapazität, z. B. 50 W bei 30 kWh ≈ 440 kWh im Jahr. Er kommt aus dem Akku, ist dieser leer, aus dem Netz – im Winter also meist aus dem Netz.</li>
           <li><b>Alterung:</b> Die Kapazität sinkt jedes Jahr um den eingestellten Anteil der Anfangskapazität. Bei 2 % sind nach 15 Jahren noch 70 % übrig. Übliche Herstellergarantien: 70–80 % nach 10 Jahren bzw. 6.000 Vollzyklen.</li>
           <li><b>Anschaffung</b> = Fixkosten + Preis je kWh nutzbarer Kapazität, netto inklusive Einbau. Übliche Angebote 2026 für 30–100 kWh: etwa 400–750 €/kWh. Kleine Speicher sind je kWh teurer – das bilden die Fixkosten ab.</li>
-          <li><b>Ersparnis</b> pro Jahr = vermiedener Netzbezug × Strompreis − entgangene Einspeisevergütung für den eingespeicherten Strom − Netzstrom für den Eigenverbrauch − Wartung.</li>
+          <li><b>Ersparnis</b> pro Jahr = vermiedener Netzbezug × Strompreis − entgangene Einspeisevergütung für den eingespeicherten Strom − Netzstrom für den Eigenverbrauch − laufende Kosten.</li>
+          <li><b>Laufende Kosten:</b> Wartung braucht ein LFP-Speicher kaum, Defekte in den ersten Jahren deckt die Garantie (meist 10 Jahre). Es bleiben die Versicherung (etwa 80–250 € im Jahr) und eine Rücklage für Reparaturen nach Ende der Garantie, etwa am Wechselrichter. Vorgabe: 0,5 % der Anschaffung pro Jahr. Mit Wartungsvertrag (üblich 150–400 € im Jahr) entsprechend mehr einstellen.</li>
           <li><b>Amortisation</b> = nach wie vielen Jahren die Ersparnis die Anschaffung eingespielt hat. <b>Ergebnis</b> = Ersparnis über die ganze Lebensdauer minus Anschaffung.</li>
-          <li><b>Kosten je kWh aus dem Akku</b> = (Anschaffung + Wartung über die Lebensdauer) ÷ alle kWh, die der Akku in dieser Zeit liefert. Ein Akku lohnt sich, wenn diese Kosten plus die entgangene Vergütung unter dem Strompreis liegen.</li>
+          <li><b>Kosten je kWh aus dem Akku</b> = (Anschaffung + laufende Kosten über die Lebensdauer) ÷ alle kWh, die der Akku in dieser Zeit liefert. Ein Akku lohnt sich, wenn diese Kosten plus die entgangene Vergütung unter dem Strompreis liegen.</li>
           <li><b>Nicht berücksichtigt:</b> steigende oder fallende Strompreise (Preise bleiben gleich), Zinsen, Förderung, Steuern, Restwert, Notstrom, dynamische Stromtarife, Ende der EEG-Vergütung.</li>
           <li>Der Netzbezug von Zähler 2 (Standby der Volleinspeisung) kann ein Akku hinter Zähler 1 nicht abdecken.</li>
         </ul>
@@ -163,7 +164,7 @@ window.HWAkku = (() => {
     if (data.full) {
       set('yearlabel', 'Ersparnis im 1. Jahr');
       set('eur', HW.eur(s.perYear));
-      set('eursub', `nach Wartung (${HW.eur(s.opex)}) und Eigenverbrauch des Akkus`);
+      set('eursub', `nach laufenden Kosten (${HW.eur(s.opex)}) und Eigenverbrauch des Akkus`);
       box('yearbox', s.perYear <= 0 ? 'is-bad' : '');
       set('payback', s.payback ? years(s.payback) : 'nie');
       set('paybacksub', `${HW.eur(s.invest)} Anschaffung` + (s.payback ? '' : ` · nicht innerhalb von ${N} Jahren`));
@@ -179,7 +180,7 @@ window.HWAkku = (() => {
     } else {
       set('yearlabel', 'Stromkosten-Ersparnis');
       set('eur', HW.eur(s.eurPeriod));
-      set('eursub', `${periodTxt}, ohne Wartung`);
+      set('eursub', `${periodTxt}, ohne laufende Kosten`);
       box('yearbox', '');
       for (const [k, b] of [['payback', 'paybackbox'], ['net', 'netbox'], ['ct', 'ctbox']]) { set(k, 'noch offen'); box(b, 'is-muted'); }
       set('netlabel', `Ergebnis nach ${N} Jahren`);
@@ -200,13 +201,13 @@ window.HWAkku = (() => {
 
     let sentence = `Ein Akku mit <b>${HW.num(p.cap)} kWh</b> hätte ${periodTxt} <b>${HW.energyStr(s.discharged)}</b> Strom vom Mittag in den Abend verschoben`;
     if (data.full) {
-      sentence += ` – nach Verlusten, Eigenverbrauch und Wartung eine Ersparnis von <b>${HW.eur(s.perYear)}</b> im ersten Jahr.`;
+      sentence += ` – nach Verlusten, Eigenverbrauch und laufenden Kosten eine Ersparnis von <b>${HW.eur(s.perYear)}</b> im ersten Jahr.`;
       sentence += ` Über ${N} Jahre, mit nachlassender Kapazität, kämen <b>${HW.eur(s.total)}</b> zusammen – bei ${HW.eur(s.invest)} Anschaffung bleiben <b>${signed(s.net)}</b>.`;
       sentence += s.net < 0 ? ' <b>Er macht sich nicht bezahlt.</b>'
         : s.payback <= N * 0.6 ? ` Nach etwa ${years(s.payback, true)} wäre er bezahlt – <b>das lohnt sich voraussichtlich.</b>`
         : ` Nach etwa ${years(s.payback, true)} wäre er bezahlt – <b>knapp:</b> etwas andere Preise oder ein schlechteres Jahr können das Ergebnis drehen.`;
     } else {
-      sentence += ` – nach Verlusten und Eigenverbrauch eine Ersparnis von <b>${HW.eur(s.eurPeriod)}</b> (ohne Wartung).`;
+      sentence += ` – nach Verlusten und Eigenverbrauch eine Ersparnis von <b>${HW.eur(s.eurPeriod)}</b> (ohne laufende Kosten).`;
     }
     $('.ak-sentence').innerHTML = sentence;
 
