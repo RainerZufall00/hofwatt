@@ -2,7 +2,7 @@
 
 Regeln (siehe KONZEPT.md):
 - Werte ≤ 0 sind Lesefehler.
-- Ein Zählerstand fällt nie. Rückgänge werden ignoriert (Zählertausch wird vorher per Offset ausgeglichen).
+- Ein Zählerstand fällt nie. Rückgänge werden ignoriert (Zähler- und Wandlertausch sind vorher eingerechnet, siehe config.Calibration).
 - Ein Sprung nach oben, der schneller wäre als `max_kw`, ist ein Lesefehler.
 - Ein Wert, unter dem die Mehrheit der nächsten Werte liegt, ist ein Lesefehler (Ausreißer nach oben).
 - Fehlende Werte zwischen zwei gültigen werden linear interpoliert und als geschätzt markiert.
@@ -23,6 +23,7 @@ class Counter:
 
     values: dict[int, float | None]
     estimated: dict[int, bool]
+    last_raw: int | None = None  # letzter Zeitpunkt mit gemessenem Wert (auch wenn er verworfen wurde)
 
     def at(self, ts: int) -> tuple[float | None, bool]:
         return self.values.get(ts), self.estimated.get(ts, False)
@@ -47,21 +48,20 @@ class Counter:
     def _known(self) -> list[int]:
         return sorted(t for t, v in self.values.items() if v is not None)
 
+    @property
+    def last_known(self) -> int | None:
+        """Letzter übernommener Wert. Liegt er weit vor `last_raw`, werden die neuen Messwerte verworfen
+        (z. B. Zählertausch nicht eingetragen)."""
+        return self._known[-1] if self._known else None
+
 
 def _plausible(v0: float, t0: int, v1: float, t1: int, max_kw: float) -> bool:
     return 0 <= v1 - v0 <= max_kw * (t1 - t0) / 3600 + TOLERANCE_KWH
 
 
-def clean(times: list[int], raw: dict[int, float], max_kw: float, offsets: list[tuple[int, float]] = ()) -> Counter:
-    """`times` aufsteigend; `raw` enthält die gemessenen Werte (fehlende Zeitpunkte fehlen im Dict)."""
-    vals: list[float | None] = []
-    for t in times:
-        v = raw.get(t)
-        if v is not None and v > 0:
-            v += sum(off for since, off in offsets if t >= since)
-            vals.append(v)
-        else:
-            vals.append(None)
+def clean(times: list[int], raw: dict[int, float], max_kw: float) -> Counter:
+    """`times` aufsteigend; `raw` enthält die gemessenen echten Zählerstände (fehlende Zeitpunkte fehlen im Dict)."""
+    vals: list[float | None] = [v if (v := raw.get(t)) is not None and v > 0 else None for t in times]
 
     accepted: list[float | None] = [None] * len(times)
     present = [i for i, v in enumerate(vals) if v is not None]
@@ -92,4 +92,4 @@ def clean(times: list[int], raw: dict[int, float], max_kw: float, offsets: list[
                 frac = (times[m] - times[i]) / (times[j] - times[i])
                 values[times[m]] = accepted[i] + frac * (accepted[j] - accepted[i])
                 estimated[times[m]] = True
-    return Counter(values, estimated)
+    return Counter(values, estimated, times[present[-1]] if present else None)

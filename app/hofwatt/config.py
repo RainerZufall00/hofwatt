@@ -1,43 +1,130 @@
-"""Einstellungen aus Umgebungsvariablen (siehe .env.example)."""
+"""Einstellungen: feste Technik aus Umgebungsvariablen (.env), alles Übrige aus der Datei der Einstellungsseite (store)."""
 
-import json
 import os
-from dataclasses import dataclass
-from datetime import datetime
+from bisect import bisect_right
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from . import store
+from .store import Einstellungen
+
+METERS = ("z1", "z2")
+COUNTERS = ("bezug_kwh", "einspeisung_kwh")
+
+
+class ConfigError(ValueError):
+    pass
 
 
 @dataclass(frozen=True)
-class MeterSwap:
+class Change:
+    """Zähler- oder Wandlertausch um `since`. `old_factor` = Wandlerfaktor bis dahin (None: unverändert),
+    `old` = Display-Stände des alten Zählers beim Ausbau, `new` = Display-Stände des neuen Zählers beim Einbau
+    (leer: gleicher Zähler, nur die Wandler wurden getauscht)."""
+
     zaehler: str
-    metric: str  # "bezug_kwh" | "einspeisung_kwh"
-    since: int  # Unix-Zeit
-    offset: float  # wird ab `since` auf den Zählerstand addiert
+    since: int
+    old_factor: float | None
+    old: dict[str, float]
+    new: dict[str, float]
+
+
+@dataclass(frozen=True)
+class Calibration:
+    """Rohwert (Display) → echter, durchgehender Zählerstand: echt = roh × Faktor + Versatz, abschnittsweise.
+
+    Jeder Tausch beginnt einen neuen Abschnitt. Der letzte Abschnitt hat den aktuellen Faktor (HOFWATT_FAKTOR_Zx),
+    frühere den beim Tausch angegebenen alten Faktor. Der Versatz ist im ersten Abschnitt 0 und danach so gewählt,
+    dass der echte Zählerstand beim Tausch nahtlos weiterläuft.
+    """
+
+    since: tuple[int, ...]  # Beginn des 2., 3., … Abschnitts
+    factor: tuple[float, ...]
+    offset: tuple[float, ...]
+
+    def _segment(self, ts: int) -> int:
+        return bisect_right(self.since, ts)
+
+    def factor_at(self, ts: int) -> float:
+        return self.factor[self._segment(ts)]
+
+    def real(self, ts: int, raw: float) -> float:
+        i = self._segment(ts)
+        return raw * self.factor[i] + self.offset[i]
 
 
 @dataclass(frozen=True)
 class Settings:
     vm_url: str
-    factors: dict[str, float]
+    factors: dict[str, float]  # aktueller Wandlerfaktor
     max_kw: float
     inverted_power: frozenset[str]
-    swaps: tuple[MeterSwap, ...]
-    price_ct: float
-    feedin_ct: float
-    battery_eur_kwh: float
+    calibrations: dict[tuple[str, str], Calibration]
+    editable: Einstellungen  # Tarife, PV-Anlagen, Akku-Vorgaben, Zählertausch (Seite „Einstellungen“)
+    settings_path: Path
+    pin: str  # leer: Einstellungen nur ansehen
+
+    def factor_at(self, zaehler: str, ts: int) -> float:
+        return self.calibrations[(zaehler, COUNTERS[0])].factor_at(ts)
 
 
-def load_settings(env=os.environ) -> Settings:
-    swaps = tuple(
-        MeterSwap(s["zaehler"], s["metrik"], int(datetime.fromisoformat(s["ab"]).timestamp()), float(s["offset"]))
-        for s in json.loads(env.get("HOFWATT_ZAEHLERTAUSCH") or "[]")
-    )
-    return Settings(
+def _calibration(current_factor: float, changes: list[Change], metric: str) -> Calibration:
+    """`changes` aufsteigend nach Zeit, nur für einen Zähler."""
+    factors = [current_factor]
+    for ch in reversed(changes):  # Faktoren von hinten: vor jedem Tausch gilt dessen alter Faktor
+        factors.insert(0, ch.old_factor or factors[0])
+    offsets = [0.0]
+    for k, ch in enumerate(changes, 1):
+        old = ch.old[metric]
+        new = ch.new.get(metric, old)
+        # echter Stand beim Ausbau (alter Zähler) = echter Stand beim Einbau (neuer Zähler)
+        offsets.append(old * factors[k - 1] + offsets[k - 1] - new * factors[k])
+    return Calibration(tuple(ch.since for ch in changes), tuple(factors), tuple(offsets))
+
+
+def _changes(editable: Einstellungen) -> list[Change]:
+    return [
+        Change(t.zaehler, t.since, t.faktor_alt, t.alt.model_dump(), t.neu.model_dump() if t.neu else {})
+        for t in sorted(editable.zaehlertausch, key=lambda t: t.since)
+    ]
+
+
+def _number(env, name: str, default: str) -> float:
+    try:
+        return float(env.get(name) or default)
+    except ValueError:
+        raise ConfigError(f"{name} in der .env ist keine Zahl: {env.get(name)!r}") from None
+
+
+def load_settings(env=os.environ, editable: Einstellungen | None = None) -> Settings:
+    """`editable` None: aus der Datei lesen (fehlt sie, gelten die Vorgaben)."""
+    path = store.path_from(env)
+    if editable is None:
+        try:
+            editable = store.load(path)
+        except store.SettingsError as e:
+            raise ConfigError(f"{path} ist fehlerhaft – {e}. Vorige Fassung: {path.with_suffix('.bak')}") from e
+    factors = {z: _number(env, f"HOFWATT_FAKTOR_{z.upper()}", "50") for z in METERS}
+    for z, f in factors.items():
+        if f <= 0:
+            raise ConfigError(f"HOFWATT_FAKTOR_{z.upper()} muss größer als 0 sein")
+    fixed = Settings(
         vm_url=env.get("VM_URL", "http://localhost:8428").rstrip("/"),
-        factors={"z1": float(env.get("HOFWATT_FAKTOR_Z1", "50")), "z2": float(env.get("HOFWATT_FAKTOR_Z2", "50"))},
-        max_kw=float(env.get("HOFWATT_MAX_KW", "200")),
+        factors=factors,
+        max_kw=_number(env, "HOFWATT_MAX_KW", "200"),
         inverted_power=frozenset(z.strip() for z in env.get("HOFWATT_LEISTUNG_INVERTIERT", "").split(",") if z.strip()),
-        swaps=swaps,
-        price_ct=float(env.get("HOFWATT_STROMPREIS_CT", "28")),
-        feedin_ct=float(env.get("HOFWATT_EINSPEISEVERGUETUNG_CT", "7.5")),
-        battery_eur_kwh=float(env.get("HOFWATT_AKKUPREIS_EUR_KWH", "450")),
+        calibrations={},
+        editable=editable,
+        settings_path=path,
+        pin=env.get("HOFWATT_EINSTELLUNGEN_PIN", "").strip(),
     )
+    return with_editable(fixed, editable)
+
+
+def with_editable(settings: Settings, editable: Einstellungen) -> Settings:
+    """Gleiche Technik (.env), neue Einstellungen – Kalibrierung neu berechnet."""
+    changes = _changes(editable)
+    calibrations = {
+        (z, m): _calibration(settings.factors[z], [ch for ch in changes if ch.zaehler == z], m) for z in METERS for m in COUNTERS
+    }
+    return replace(settings, editable=editable, calibrations=calibrations)

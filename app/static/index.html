@@ -28,6 +28,7 @@
   <nav class="tabs" aria-label="Ansicht"><button data-view="uebersicht">Übersicht</button><button data-view="akku">Lohnt sich ein Akku?</button></nav>
 
   <section data-pane="uebersicht">
+    <div class="alerts" id="alerts" hidden></div>
     <div class="controls">
       <div class="seg" role="group" aria-label="Zeitraum">
         <button data-unit="day">Tag</button><button data-unit="week">Woche</button><button data-unit="month">Monat</button><button data-unit="year">Jahr</button>
@@ -69,10 +70,11 @@
       <div class="card-head"><h2>Zählerstände</h2><span class="legend" id="factor-note"></span></div>
       <table class="meters" id="meters"></table>
     </div>
-    <p class="foot" id="foot"></p>
   </section>
 
   <section data-pane="akku" hidden><div id="akku"></div></section>
+  <section data-pane="einstellungen" hidden><div id="einstellungen"></div></section>
+  <p class="foot"><span id="foot"></span> · <a href="#einstellungen" data-view="einstellungen">Einstellungen</a></p>
 </div>
 <dialog id="cal" class="cal" aria-label="Kalender">
   <div class="cal-head">
@@ -91,5 +93,6 @@
 </nav>
 <script src="app.js"></script>
 <script src="akku.js"></script>
+<script src="settings.js"></script>
 </body>
 </html>

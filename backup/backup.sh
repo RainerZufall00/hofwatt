@@ -5,6 +5,7 @@
 # /backup/voll/hofwatt-JJJJ-MM-TT.native.gz   verlustfreier Komplett-Export (für restore.sh), rotiert
 # /backup/monat/hofwatt-JJJJ-MM.native.gz     Stand am Monatsersten, rotiert
 # /backup/csv/JJJJ/hofwatt-JJJJ-MM-TT.csv.gz  lesbare Tagesdatei (Vortag, fehlende der letzten 7 Tage werden nachgeholt), wird nie gelöscht
+# /backup/voll/hofwatt-JJJJ-MM-TT.einstellungen.json  Einstellungen der App (Preise, PV-Anlagen, Zählertausch), rotiert
 #
 # Ist die Datenbank nicht erreichbar, bricht das Skript ab: Es entsteht keine leere Datei und es wird nichts rotiert.
 set -euo pipefail
@@ -20,6 +21,12 @@ mkdir -p "$DIR/voll" "$DIR/monat" "$DIR/csv"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') backup: $*"; }
 trap 'rc=$?; rm -f "$DIR"/voll/.*.tmp "$DIR"/csv/*/*.tmp; [ "$rc" = 0 ] || log "FEHLER – abgebrochen, bestehende Backups bleiben unverändert"' EXIT
+
+# 0) Einstellungen der App (klein, unabhängig von der Datenbank)
+if [ -f /appdata/einstellungen.json ]; then
+  cp /appdata/einstellungen.json "$DIR/voll/.einstellungen.tmp"
+  mv "$DIR/voll/.einstellungen.tmp" "$DIR/voll/hofwatt-$today.einstellungen.json"
+fi
 
 # 1) Komplett-Export im VictoriaMetrics-Format
 tmp="$DIR/voll/.hofwatt-$today.native.gz.tmp"
@@ -54,5 +61,6 @@ done
 
 # 3) Rotation
 ls -1t "$DIR/voll"/hofwatt-*.native.gz 2>/dev/null | tail -n +$((KEEP_DAILY + 1)) | xargs -r rm -f || true  # leerer Ordner ist kein Fehler
+ls -1t "$DIR/voll"/hofwatt-*.einstellungen.json 2>/dev/null | tail -n +$((KEEP_DAILY + 1)) | xargs -r rm -f || true
 ls -1t "$DIR/monat"/hofwatt-*.native.gz 2>/dev/null | tail -n +$((KEEP_MONTHLY + 1)) | xargs -r rm -f || true  # leerer Ordner ist kein Fehler
 log "fertig"

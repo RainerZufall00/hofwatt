@@ -1,7 +1,15 @@
 import asyncio
+import bisect
+import json
+import re
 from datetime import date, datetime
 
-from hofwatt.config import load_settings
+import pytest
+
+from fastapi.testclient import TestClient
+
+from hofwatt import main, store
+from hofwatt.config import ConfigError, load_settings
 from hofwatt.periods import TZ, period, same_span_end, shift, ts_of
 from hofwatt.series import clean
 from hofwatt.service import Service
@@ -78,11 +86,6 @@ def test_clean_leading_and_trailing_unknown():
     assert c.delta(10800, 14400)[0] is None
 
 
-def test_clean_meter_swap_offset():
-    c = clean(T[:4], {0: 1000, 3600: 1010, 7200: 5, 10800: 15}, max_kw=200, offsets=[(7200, 1015)])
-    assert c.delta(0, 10800)[0] == 30
-
-
 def test_clean_small_upward_spike_does_not_block_following_values():
     # 5-Minuten-Raster, 2 kW: ein Ausreißer von +15 kWh liegt unter max_kw × 5 Min und darf trotzdem nicht übernommen werden
     times = [i * 300 for i in range(100)]
@@ -99,30 +102,43 @@ def test_clean_small_upward_spike_does_not_block_following_values():
 # ---------- Auswertung mit Fake-Datenbank ----------
 
 class FakeVM:
-    """Liefert last_over_time-Semantik aus Minutenwerten."""
+    """Liefert last_over_time-Semantik aus Minutenwerten (Rohwerte, Metriknamen mit _roh)."""
 
     def __init__(self, samples):
         self.samples = samples  # {(zaehler, name): [(ts, wert), ...]} aufsteigend
 
+    @staticmethod
+    def _last_row(rows, t0, t1):
+        i = bisect.bisect_right(rows, (t1, float("inf"))) - 1
+        return rows[i] if i >= 0 and rows[i][0] > t0 else None
+
     def _last(self, rows, t0, t1):
-        hit = [v for ts, v in rows if t0 < ts <= t1]
-        return hit[-1] if hit else None
+        row = self._last_row(rows, t0, t1)
+        return row and row[1]
 
     async def range(self, query, start, end, step):
         out = []
         for (z, name), rows in self.samples.items():
             vals = {t: v for t in range(start, end + 1, step) if (v := self._last(rows, t - step, t)) is not None}
-            out.append(({"__name__": f"strom_{name}", "zaehler": z}, vals))
+            out.append(({"__name__": f"strom_{name}_roh", "zaehler": z}, vals))
         return out
 
     async def instant(self, query, ts=None):
-        if "tfirst_over_time" in query:
+        if query.startswith("min(tfirst_over_time"):
             return [({}, min(rows[0][0] for rows in self.samples.values()))]
+        if "leistung" in query:
+            return [({"__name__": "strom_leistung_w_roh", "zaehler": z}, -100.0) for z in ("z1", "z2")]
+        m = re.search(r"\[(\d+)([smd])\]", query)
+        window = int(m.group(1)) * {"s": 1, "m": 60, "d": 86400}[m.group(2)]
         out = []
         for (z, name), rows in self.samples.items():
-            v = self._last(rows, ts - 900, ts)
-            if v is not None:
-                out.append(({"__name__": f"strom_{name}", "zaehler": z}, v))
+            if query.startswith(("tfirst", "min_over")):  # erster Wert im Fenster
+                i = bisect.bisect_right(rows, (ts - window, float("inf")))
+                row = rows[i] if i < len(rows) and rows[i][0] <= ts else None
+            else:
+                row = self._last_row(rows, ts - window, ts)
+            if row:
+                out.append(({"__name__": f"strom_{name}_roh", "zaehler": z}, row[0] if query.startswith("t") else row[1]))
         return out
 
 
@@ -139,8 +155,12 @@ def make_samples(start, end, kw_einsp=10.0, kw_bezug=2.0, gap=None, zero_at=None
     return s
 
 
-def service_at(samples, now_dt):
-    return Service(FakeVM(samples), load_settings({}), clock=lambda: now_dt.timestamp())
+FACTOR_1 = {"HOFWATT_FAKTOR_Z1": "1", "HOFWATT_FAKTOR_Z2": "1"}  # Rohwert = echter Wert, damit die Zahlen lesbar bleiben
+
+
+def service_at(samples, now_dt, changes=(), **env):
+    editable = store.parse({"zaehlertausch": list(changes)})
+    return Service(FakeVM(samples), load_settings({**FACTOR_1, **env}, editable), clock=lambda: now_dt.timestamp())
 
 
 def test_overview_day_with_gap_and_glitch():
@@ -190,7 +210,7 @@ def test_first_data_is_refreshed_after_restore():
     now = datetime(2026, 10, 13, 11, 42, tzinfo=TZ).timestamp()
     clock = [now]
     vm = FakeVM(make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 11)))
-    svc = Service(vm, load_settings({}), clock=lambda: clock[0])
+    svc = Service(vm, load_settings(FACTOR_1, store.Einstellungen()), clock=lambda: clock[0])
     assert asyncio.run(svc.first_data()) == ts_of(date(2026, 10, 10))
     vm.samples = make_samples(ts_of(date(2026, 10, 1)), ts_of(date(2026, 10, 13), 11))  # Restore mit älteren Daten
     clock[0] += 11 * 60
@@ -204,6 +224,19 @@ def test_overview_reader_offline_keeps_totals():
     res = asyncio.run(svc.overview("day", date(2026, 10, 13)))
     assert abs(res["totals"]["voll"] - 90) < 0.5
     assert res["buckets"][10]["nodata"]
+
+
+def test_long_gap_days_are_estimated_like_in_month_view():
+    # Lesekopf 7 Tage ohne Verbindung: Jeder Tag der Lücke wird geschätzt (240 kWh), wie in der Monatsansicht
+    gap = (ts_of(date(2026, 10, 5)), ts_of(date(2026, 10, 12)))
+    samples = make_samples(ts_of(date(2026, 10, 1)), ts_of(date(2026, 10, 20)), gap=gap)
+    svc = service_at(samples, datetime(2026, 10, 20, 12, tzinfo=TZ))
+    for d in (5, 8, 11):
+        res = asyncio.run(svc.overview("day", date(2026, 10, d)))
+        assert abs(res["totals"]["voll"] - 240) < 0.5 and abs(res["totals"]["bezug"] - 48) < 0.5
+        assert all(b["estimated"] for b in res["buckets"])
+    week = asyncio.run(svc.overview("week", date(2026, 10, 7)))
+    assert abs(week["totals"]["voll"] - 7 * 240) < 1
 
 
 def test_overview_dst_day_totals():
@@ -222,3 +255,282 @@ def test_akku_series():
     res = asyncio.run(svc.akku())
     assert res["available"] and not res["full"]
     assert abs(sum(res["ueber"]) - 10 * (res["days"] * 24)) < 1
+    assert res["defaults"] == {"price_ct": 28, "feedin_ct": 7.5, "after_eeg_ct": 4, "battery_eur_kwh": 450, "battery_fix_eur": 4000,
+                               "eff_pct": 88, "ageing_pct": 2, "life_years": 15, "opex_pct": 0.5, "plants": []}
+
+
+# ---------- Wandlerfaktor, Zähler- und Wandlertausch ----------
+
+def test_factor_correction_applies_to_all_stored_data():
+    # Faktor nachträglich von 1 auf 40 korrigiert: alle Mengen ×40, ohne Sprung oder verworfene Werte
+    samples = make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 12), kw_einsp=2.0)  # 2 kW × 40 = 80 kW
+    now = datetime(2026, 10, 13, 11, 42, tzinfo=TZ)
+    res = asyncio.run(service_at(samples, now, HOFWATT_FAKTOR_Z2="40").overview("day", date(2026, 10, 12)))
+    assert abs(res["totals"]["voll"] - 48 * 40) < 5
+    assert abs(res["totals"]["ueber"] - 48) < 0.5  # Zähler 1 unverändert
+    live = asyncio.run(service_at(samples, now, HOFWATT_FAKTOR_Z2="40").live())
+    z2 = live["meters"][1]
+    assert z2["faktor"] == 40 and abs(z2["einspeisung_kwh"] - z2["einspeisung_kwh_roh"] * 40) < 1e-6
+
+
+def _swap_samples(swap_at, new_start=0.5):
+    """Zähler 1 wird um `swap_at` getauscht: alter Zähler endet, neuer beginnt bei `new_start` (Display)."""
+    start = ts_of(date(2026, 10, 10))
+    s = make_samples(start, ts_of(date(2026, 10, 13), 12))
+    for key in [("z1", "bezug_kwh"), ("z1", "einspeisung_kwh")]:
+        rows = s[key]
+        end_old = [v for t, v in rows if t < swap_at][-1]
+        s[key] = [(t, v) if t < swap_at else (t, new_start + v - end_old) for t, v in rows if not swap_at <= t < swap_at + 1800]
+    old = {k[1]: [v for t, v in s[k] if t < swap_at][-1] for k in [("z1", "bezug_kwh"), ("z1", "einspeisung_kwh")]}
+    return s, old
+
+
+def test_meter_swap_keeps_totals_continuous():
+    swap_at = ts_of(date(2026, 10, 12), 10)
+    samples, old = _swap_samples(swap_at)
+    change = [{"zaehler": "z1", "ab": "2026-10-12 10:00", "alt": old, "neu": {"bezug_kwh": 0.5, "einspeisung_kwh": 0.5}}]
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ), changes=change)
+    day = asyncio.run(svc.overview("day", date(2026, 10, 12)))
+    assert abs(day["totals"]["ueber"] - 240) < 6  # nur die halbe Stunde ohne Zähler fehlt (wird geschätzt)
+    assert abs(day["totals"]["bezug"] - 48) < 2
+    assert asyncio.run(svc.rejected()) == []
+
+
+def test_meter_swap_without_entry_is_reported():
+    swap_at = ts_of(date(2026, 10, 12), 10)
+    samples, _ = _swap_samples(swap_at)
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ))
+    assert asyncio.run(svc.rejected()) == ["z1"]
+    assert asyncio.run(svc.live())["rejected"] == ["z1"]
+
+
+def test_transformer_change_switches_factor_from_date():
+    # Wandler von Zähler 2 am 12.10. um 0 Uhr getauscht: vorher Faktor 1, jetzt Faktor 2 – gleicher Zähler zählt weiter
+    swap_at = ts_of(date(2026, 10, 12))
+    samples = make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 12))
+    rows = samples[("z2", "einspeisung_kwh")]
+    at_swap = [v for t, v in rows if t <= swap_at][-1]
+    samples[("z2", "einspeisung_kwh")] = [(t, v if t <= swap_at else at_swap + (v - at_swap) / 2) for t, v in rows]
+    stand = {"bezug_kwh": 10.0, "einspeisung_kwh": at_swap}
+    change = [{"zaehler": "z2", "ab": "2026-10-12T00:00:00+02:00", "faktor_alt": 1, "alt": stand}]
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ), changes=change, HOFWATT_FAKTOR_Z2="2")
+    for d in (date(2026, 10, 11), date(2026, 10, 12)):  # vor und nach dem Tausch je 240 kWh
+        assert abs(asyncio.run(svc.overview("day", d))["totals"]["voll"] - 240) < 0.5
+    assert asyncio.run(svc.live())["meters"][1]["faktor"] == 2
+
+
+@pytest.mark.parametrize("entry, loc, message", [
+    ({"zaehler": "z3", "ab": "2028-05-02T10:00", "faktor_alt": 2, "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}},
+     "zaehlertausch.0.zaehler", "muss z1 oder z2 sein"),
+    ({"zaehler": "z1", "ab": "2028-05-02T10:00", "faktor_alt": 2}, "zaehlertausch.0.alt", "fehlt"),
+    ({"zaehler": "z1", "ab": "2028-05-02T10:00", "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}}, "zaehlertausch.0",
+     "Stände des neuen Zählers"),
+    ({"zaehler": "z1", "ab": "kaputt", "faktor_alt": 2, "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}},
+     "zaehlertausch.0.ab", "kein gültiges Datum"),
+])
+def test_meter_change_errors_are_readable(entry, loc, message):
+    with pytest.raises(store.SettingsError) as e:
+        store.parse({"zaehlertausch": [entry]})
+    assert e.value.errors[0]["loc"] == loc and message in e.value.errors[0]["text"]
+    assert e.value.errors[0]["feld"].startswith("Zählertausch 1")
+
+
+def test_calibration_with_two_changes():
+    # Faktor 50 → Wandlertausch auf 40 → Zählertausch (Faktor bleibt 40)
+    change = [
+        {"zaehler": "z1", "ab": "2027-01-01", "faktor_alt": 50, "alt": {"bezug_kwh": 100, "einspeisung_kwh": 200}},
+        {"zaehler": "z1", "ab": "2028-01-01", "alt": {"bezug_kwh": 150, "einspeisung_kwh": 260}, "neu": {"bezug_kwh": 0, "einspeisung_kwh": 0}},
+    ]
+    cal = load_settings({"HOFWATT_FAKTOR_Z1": "40"}, store.parse({"zaehlertausch": change})).calibrations[("z1", "bezug_kwh")]
+    t1, t2 = ts_of(date(2027, 1, 1)), ts_of(date(2028, 1, 1))
+    assert cal.real(t1 - 1, 100) == 5000 == cal.real(t1, 100)  # nahtlos beim Wandlertausch
+    assert cal.real(t2 - 1, 150) == 5000 + 50 * 40 == cal.real(t2, 0)  # nahtlos beim Zählertausch
+    assert cal.factor_at(t1 - 1) == 50 and cal.factor_at(t2) == 40
+
+
+# ---------- Einstellungen (Datei, PV-Anlagen, Seite mit PIN) ----------
+
+PLANTS = [
+    {"name": "Stall Süd", "kwp": 30, "verguetung_ct": 12.5, "inbetriebnahme": "2010-05-01"},
+    {"name": "Halle", "kwp": 30, "verguetung_ct": 8.1, "inbetriebnahme": "2014-03-01", "eeg_ende": "2035-06-30"},
+    {"name": "Scheune (Volleinspeisung)", "zaehler": "z2", "kwp": 40, "verguetung_ct": 6.2, "inbetriebnahme": "2022-08-01"},
+]
+
+
+def test_akku_defaults_with_plants_behind_meter_1():
+    samples = make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 11))
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 0, tzinfo=TZ))
+    svc.apply(load_settings(FACTOR_1, store.parse({"anlagen": PLANTS, "tarife": {"nach_eeg_ct": 3.5}})))
+    d = asyncio.run(svc.akku())["defaults"]
+    assert d["after_eeg_ct"] == 3.5
+    # Ende = 31.12. des 20. Jahres nach der Inbetriebnahme, außer es ist eingetragen; Volleinspeisung zählt nicht
+    assert d["plants"] == [{"name": "Stall Süd", "kwp": 30, "ct": 12.5, "end": "2030-12-31"},
+                           {"name": "Halle", "kwp": 30, "ct": 8.1, "end": "2035-06-30"}]
+
+
+def test_settings_file_roundtrip_and_broken_file(tmp_path):
+    path = tmp_path / "einstellungen.json"
+    env = {**FACTOR_1, "HOFWATT_EINSTELLUNGEN": str(path)}
+    assert load_settings(env).editable == store.Einstellungen()  # keine Datei: Vorgaben
+    e = store.parse({"anlagen": PLANTS, "akku": {"preis_eur_kwh": 500}})
+    store.save(path, e)
+    store.save(path, e)
+    assert load_settings(env).editable == e and path.with_suffix(".bak").exists()
+    path.write_text('{"akku": {"preis_eur_kwh": -1}}')
+    with pytest.raises(ConfigError, match="Akku › Preis je kWh: darf nicht kleiner als 0 sein"):
+        load_settings(env)
+
+
+@pytest.fixture
+def api(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOFWATT_EINSTELLUNGEN", str(tmp_path / "einstellungen.json"))
+    monkeypatch.setenv("HOFWATT_EINSTELLUNGEN_PIN", "123456")
+    monkeypatch.setenv("HOFWATT_FAKTOR_Z1", "1")
+
+    async def no_wait(_):
+        return None
+
+    monkeypatch.setattr(main.asyncio, "sleep", no_wait)
+    samples = make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 12))
+    with TestClient(main.app) as client:
+        svc = main.app.state.service
+        svc.vm = FakeVM(samples)
+        svc.clock = lambda: datetime(2026, 10, 13, 11, 42, tzinfo=TZ).timestamp()
+        yield client, tmp_path / "einstellungen.json"
+
+
+def test_settings_api_needs_pin(api):
+    client, path = api
+    got = client.get("/api/settings").json()
+    assert got["pin_set"] and got["editable"]["tarife"]["strompreis_ct"] == 28 and got["fixed"]["faktor"]["z1"] == 1
+    body = {**got["editable"], "anlagen": PLANTS}
+    assert client.put("/api/settings", json=body).status_code == 403
+    assert client.put("/api/settings", json=body, headers={"X-Hofwatt-Pin": "000000"}).status_code == 403
+    assert client.post("/api/settings/pin", headers={"X-Hofwatt-Pin": "123456"}).status_code == 204
+    assert not path.exists()
+    r = client.put("/api/settings", json=body, headers={"X-Hofwatt-Pin": "123456"})
+    assert r.status_code == 200 and r.json()["editable"]["anlagen"][0]["name"] == "Stall Süd"
+    assert json.loads(path.read_text())["anlagen"][1]["eeg_ende"] == "2035-06-30"
+    assert len(client.get("/api/akku").json()["defaults"]["plants"]) == 2  # sofort wirksam, ohne Neustart
+
+
+def test_settings_api_reports_errors_in_german(api):
+    client, path = api
+    body = {"anlagen": [{**PLANTS[0], "kwp": "viel"}],
+            "zaehlertausch": [{"zaehler": "z1", "ab": "2027-05-02T10:00", "faktor_alt": 40, "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}}]}
+    r = client.put("/api/settings", json=body, headers={"X-Hofwatt-Pin": "123456"})
+    assert r.status_code == 422
+    assert r.json()["errors"] == [{"loc": "anlagen.0.kwp", "feld": "PV-Anlage 1 › Leistung", "text": "ist keine Zahl"}]
+    body["anlagen"][0]["kwp"] = 30
+    r = client.put("/api/settings", json=body, headers={"X-Hofwatt-Pin": "123456"})
+    assert r.json()["errors"][0]["text"] == "liegt in der Zukunft" and not path.exists()
+
+
+def test_meter_swap_entered_in_settings_applies_immediately(api):
+    client, _ = api
+    swap_at = ts_of(date(2026, 10, 12), 10)
+    samples, old = _swap_samples(swap_at)
+    main.app.state.service.vm = FakeVM(samples)
+    assert client.get("/api/live").json()["rejected"] == ["z1"]
+    body = {"zaehlertausch": [{"zaehler": "z1", "ab": "2026-10-12T10:00", "alt": old, "neu": {"bezug_kwh": 0.5, "einspeisung_kwh": 0.5}}]}
+    assert client.put("/api/settings", json=body, headers={"X-Hofwatt-Pin": "123456"}).status_code == 200
+    assert client.get("/api/live").json()["rejected"] == []
+    assert abs(client.get("/api/overview?unit=day&date=2026-10-12").json()["totals"]["ueber"] - 240) < 6
+
+
+def test_settings_api_locks_after_too_many_wrong_pins(api):
+    client, _ = api
+    for _ in range(main.PIN_MAX_FAILS):
+        assert client.post("/api/settings/pin", headers={"X-Hofwatt-Pin": "1"}).status_code == 403
+    assert client.post("/api/settings/pin", headers={"X-Hofwatt-Pin": "123456"}).status_code == 429
+
+
+def test_settings_api_without_pin_is_read_only(api, monkeypatch):
+    client, _ = api
+    main.app.state.service.s = load_settings({"HOFWATT_FAKTOR_Z1": "1"}, store.Einstellungen())
+    assert client.get("/api/settings").json()["pin_set"] is False
+    r = client.put("/api/settings", json={}, headers={"X-Hofwatt-Pin": ""})
+    assert r.status_code == 403 and "HOFWATT_EINSTELLUNGEN_PIN" in r.json()["detail"]
+
+
+# ---------- Auffälligkeiten (Wechselrichter-Ausfall, Grundlast) ----------
+
+import math  # noqa: E402
+
+ALERT_NOW = datetime(2026, 6, 20, 16, 30, tzinfo=TZ)
+
+
+def farm_samples(days, now=ALERT_NOW, change=None, step=300):
+    """Hof mit Sonne (10–15 Uhr kräftig), 60 kWp hinter Zähler 1, 40 kWp Volleinspeisung, Grundlast 1,2 kW.
+    `change(dt)` → (Faktor PV Zähler 1, Faktor PV Zähler 2, zusätzlicher Verbrauch in kW)."""
+    end = int(now.timestamp())
+    start = end - days * 86400
+    kwh = {("z1", "bezug_kwh"): 1000.0, ("z1", "einspeisung_kwh"): 5000.0, ("z2", "bezug_kwh"): 10.0, ("z2", "einspeisung_kwh"): 8000.0}
+    s = {k: [] for k in kwh}
+    for t in range(start, end, step):
+        dt = datetime.fromtimestamp(t, TZ)
+        h = dt.hour + dt.minute / 60
+        sun = max(0.0, math.sin((h - 5) / 16 * math.pi)) ** 1.5 * (0.7 + 0.3 * ((dt.day * 7) % 5) / 4)  # Tage verschieden sonnig
+        f1, f2, extra = change(dt) if change else (1, 1, 0)
+        load = (6.0 if 6 <= h < 20 else 1.2) + extra
+        net = load - 45 * sun * f1
+        hours = step / 3600
+        kwh[("z1", "bezug_kwh")] += max(net, 0) * hours
+        kwh[("z1", "einspeisung_kwh")] += max(-net, 0) * hours
+        kwh[("z2", "einspeisung_kwh")] += 30 * sun * f2 * hours
+        for k, v in kwh.items():
+            s[k].append((t, v))
+    return s
+
+
+def alert_ids(samples, now=ALERT_NOW):
+    res = asyncio.run(service_at(samples, now).alerts())
+    return res, [a["id"] for a in res["items"]]
+
+
+def test_alerts_wait_for_four_weeks_of_data():
+    res, _ = alert_ids(farm_samples(20))
+    assert res == {"active": False, "days_left": 8, "items": []}
+
+
+def test_alerts_quiet_on_normal_operation():
+    res, ids = alert_ids(farm_samples(40))
+    assert res["active"] and ids == []
+
+
+def test_alert_full_feed_in_inverter_down_today():
+    res, ids = alert_ids(farm_samples(40, change=lambda dt: (1, 0 if dt.date() == ALERT_NOW.date() and dt.hour >= 9 else 1, 0)))
+    assert ids == ["z2_aus"] and "Heute von 9 bis 16 Uhr" in res["items"][0]["text"]
+
+
+def test_alert_full_feed_in_delivers_less():
+    since = date(2026, 6, 16)
+    res, ids = alert_ids(farm_samples(40, change=lambda dt: (1, 0.5 if dt.date() >= since else 1, 0)))
+    assert ids == ["z2_weniger"] and re.match(r"Seit 16\.06\. liefert die Volleinspeisung mittags rund (49|50|51) % weniger", res["items"][0]["text"])
+
+
+def test_alert_less_surplus_at_meter_1():
+    since = date(2026, 6, 15)
+    _, ids = alert_ids(farm_samples(40, change=lambda dt: (0.5 if dt.date() >= since else 1, 1, 0)))
+    assert ids == ["z1_weniger"]
+
+
+def test_alert_base_load_rises():
+    since = date(2026, 6, 14)
+    res, ids = alert_ids(farm_samples(40, change=lambda dt: (1, 1, 1.0 if dt.date() >= since else 0)))
+    assert ids == ["grundlast"]
+    assert "2,2 kW" in res["items"][0]["text"] and "1,2 kW" in res["items"][0]["text"] and "8.760 kWh" in res["items"][0]["text"]
+    assert "2.453 €" in res["items"][0]["text"]  # 8.760 kWh × 28 ct
+
+
+def test_alert_single_night_spike():
+    res, ids = alert_ids(farm_samples(40, change=lambda dt: (1, 1, 4.0 if dt.date() == ALERT_NOW.date() and dt.hour < 4 else 0)))
+    assert ids == ["grundlast_nacht"] and "Letzte Nacht" in res["items"][0]["text"]
+
+
+def test_alert_winter_day_without_full_feed_in():
+    winter = datetime(2026, 1, 20, 16, 30, tzinfo=TZ)
+    yesterday = date(2026, 1, 19)
+    # Winter: Zähler 1 hat kaum Überschuss (hoher Verbrauch), Zähler 2 gestern ganz ohne Ertrag (Schnee oder Ausfall)
+    res, ids = alert_ids(farm_samples(40, now=winter, change=lambda dt: (0.1, 0 if dt.date() == yesterday else 0.3, 0)), now=winter)
+    assert ids == ["z2_aus"] and "Schnee" in res["items"][0]["text"]

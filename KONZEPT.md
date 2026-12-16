@@ -41,7 +41,7 @@ Alles läuft als `docker compose` auf der Synology DS220+ (x86). Home Assistant 
 | Dienst | Aufgabe |
 |---|---|
 | mosquitto | eigener Broker, eigener User; unabhängig von Home Assistant |
-| telegraf | `tele/hofwatt_z1/SENSOR` u. a. → VictoriaMetrics; verwirft Werte ≤ 0; rechnet Wandlerfaktor ein |
+| telegraf | `tele/hofwatt_z1/SENSOR` u. a. → VictoriaMetrics; verwirft Werte ≤ 0; schreibt Rohwerte und (für Fremdwerkzeuge) Werte × aktuellem Faktor |
 | victoriametrics | Zeitreihen-DB, `-retentionPeriod=100y` |
 | backup | nächtlicher Voll-Export (verlustfrei) + CSV, Rotation 14 täglich / 12 monatlich |
 | hofwatt-app | Web-Oberfläche, nur lesend über `/api/v1/query(_range)` |
@@ -51,13 +51,15 @@ Kein Grafana (README beschreibt die spätere Anbindung).
 ## Datenmodell
 
 - Tasmota sendet **Rohwerte** (1:1 wie auf dem Zählerdisplay).
-- Telegraf schreibt **beides**: echte Werte (× Faktor) und Rohwerte.
+- Telegraf schreibt **beides**: Rohwerte und Werte × aktuellem Faktor.
+- **Maßgeblich sind die Rohwerte.** Die App rechnet Faktor und Zähler-/Wandlertausch selbst ein (Änderung 12/2026): Eine Korrektur des Faktors in der `.env` wirkt rückwirkend, ein späterer Faktorwechsel bricht die Zeitreihe nicht.
 
 ```
-strom_bezug_kwh{zaehler="z1|z2"}          # echt (× Faktor)
-strom_einspeisung_kwh{zaehler="z1|z2"}    # z1 = Überschuss, z2 = Volleinspeisung
-strom_leistung_w{zaehler="z1|z2"}         # vorzeichenbehaftet, Vorzeichen prüfen
-strom_bezug_kwh_roh / strom_einspeisung_kwh_roh / strom_leistung_w_roh
+strom_bezug_kwh_roh{zaehler="z1|z2"}         # Display-Wert, Grundlage der App
+strom_einspeisung_kwh_roh{zaehler="z1|z2"}   # z1 = Überschuss, z2 = Volleinspeisung
+strom_leistung_w_roh{zaehler="z1|z2"}        # vorzeichenbehaftet, wie vom Zähler
+strom_bezug_kwh / strom_einspeisung_kwh      # × Faktor zum Zeitpunkt des Speicherns (für Grafana)
+strom_leistung_w                             # × Faktor, + Bezug / − Einspeisung (HOFWATT_LEISTUNG_INVERTIERT berücksichtigt)
 ```
 
 Offen gehalten für später: `strom_erzeugung_kwh{anlage="…"}` (falls die PV-Erzeugung je gemessen wird).
@@ -67,7 +69,8 @@ Offen gehalten für später: `strom_erzeugung_kwh{anlage="…"}` (falls die PV-E
 - Mengen = **Differenz von Zählerständen**, nie Summe von Leistungswerten.
 - Intervallgrenzen in **Europe/Berlin** (Mitternacht lokal, korrekt über Sommer-/Winterzeit). Backend holt stündliche Stützwerte und rechnet die Grenzen selbst.
 - **Rückgänge** im Zählerstand werden ignoriert (Delta = 0, weiter vom bisherigen Maximum).
-- **Zählertausch** wird explizit konfiguriert (Datum + alter Endstand), keine Heuristik.
+- **Wandlerfaktor**: `HOFWATT_FAKTOR_Zx` ist der aktuelle Faktor; eine Korrektur gilt für alle Daten.
+- **Zähler- und Wandlertausch** werden explizit eingetragen (Seite „Einstellungen“: Zeitpunkt, Ausbau-/Einbaustände, ggf. alter Faktor), keine Heuristik. Die App setzt den echten Zählerstand nahtlos fort. Passen neue Werte nicht zum bisherigen Stand (Tausch nicht eingetragen), zeigt die App einen Hinweis.
 - **Datenlücken** an Grenzen: linear interpolieren, betroffene Balken markieren („enthält Schätzung“).
 - Beginnt die Messung mitten im Zeitraum (oder ist der Lesekopf gerade offline), zählt der vorhandene Teil. Der %-Vergleich erscheint nur, wenn der Vorzeitraum vollständig gemessen ist.
 - **Netzbezug gesamt** = Bezug Z1 + Bezug Z2 (Z2 = Standby der Wechselrichter), aufgeschlüsselt anzeigen.
@@ -105,15 +108,19 @@ Design: **Entwurf A „Klar“** (`docs/mockups/a-klar.html`).
 
 - Simulation auf echten Daten: Akku lädt aus Z1-Überschuss, deckt Z1-Bezug.
 - Rechnung **im Browser** auf 5-Minuten-Raster (einmal laden, Regler reagieren sofort).
-- Regler: Kapazität (kWh), Lade-/Entladeleistung (kW), Wirkungsgrad, Strompreis, Einspeisevergütung, Akkupreis (€/kWh). Vorgaben aus `.env`, nichts wird gespeichert.
-- Ergebnis: Größenvergleich (zusätzlich selbst genutzte kWh, Ersparnis €, Amortisation) mit Kurve; eingestellte Größe markiert.
-- Gilt **nur für den gemessenen Zeitraum**. Jahreshochrechnung und Amortisation erst ab 12 Monaten Daten, vorher ausgegraut mit Hinweis.
+- Regler: Kapazität (kWh nutzbar), Lade-/Entladeleistung (kW), Strompreis, Einspeisevergütung, Akkupreis (€/kWh); unter „Weitere Annahmen“: Fixkosten, Wirkungsgrad, Alterung, Lebensdauer, laufende Kosten. Vorgaben aus den Einstellungen, Reglerstellungen werden nicht gespeichert.
+- Einspeisevergütung je PV-Anlage (Einstellungen): Der Überschuss an Zähler 1 wird nach kWp auf die Anlagen verteilt (§ 24 Abs. 3 EEG). Je Akku-Jahr gilt bis zum EEG-Ende einer Anlage (31.12. des 20. Jahres nach Inbetriebnahme, oder eingetragen) deren Vergütung, danach die „Vergütung nach EEG-Ende“ (Vorgabe 4 ct); im Jahr des Endes anteilig. Ohne eingetragene Anlagen ein fester Wert.
+- **Ehrliche Rechnung über die Lebensdauer** (Änderung 12/2026): Wirkungsgrad AC→AC (Vorgabe 88 %), Eigenverbrauch des Speichers (20 W + 1 W/kWh; aus dem Akku, sonst aus dem Netz), Alterung (2 % der Anfangskapazität pro Jahr), Lebensdauer 15 Jahre, laufende Kosten 0,5 % der Anschaffung pro Jahr (Versicherung + Rücklage für Reparaturen nach der Garantie; Wartung fällt kaum an), Anschaffung = 4.000 € fix + 450 €/kWh. Jedes Jahr verläuft wie das gemessene; Preise konstant, keine Zinsen.
+- Ergebnis: Ersparnis im 1. Jahr, Amortisation, Ergebnis nach Lebensdauer (Ersparnis − Anschaffung), Kosten je kWh aus dem Akku; Kurve „Ergebnis nach Lebensdauer je Größe“ mit bester Größe; eingestellte Größe markiert.
+- Lebensdauer-Werte erst ab 12 Monaten Daten, vorher ausgegraut mit Hinweis; dann nur die Ersparnis im gemessenen Zeitraum.
 
 ## Betrieb
 
 - Repo: privates GitHub; NAS liest per **Deploy-Key**.
 - Pfade auf der NAS: Repo `/volume1/docker/hofwatt`, Daten `/volume1/docker/hofwatt-data`, `.env` nur auf der NAS.
 - `./deploy.sh [commit]`: `git pull --ff-only` (oder Checkout) → `docker compose build` → `up -d` → Health-Check → alte Images aufräumen. Nur CLI, kein Container-Manager-Projekt.
+- **Einstellungen** (Änderung 12/2026): Strompreise, PV-Anlagen (EEG-Ende), Akku-Vorgaben und Zählertausch in der App gepflegt (Seite „Einstellungen“, erreichbar über die Fußzeile). Ansehen ohne, Speichern nur mit PIN (`HOFWATT_EINSTELLUNGEN_PIN`, von `deploy.sh` erzeugt; nach 10 Fehlversuchen 10 Minuten gesperrt). Prüfung im Backend mit deutschen Fehlermeldungen, Ablage `hofwatt-data/app/einstellungen.json` (atomar geschrieben, vorige Fassung als `.bak`, nächtlich gesichert), wirksam ohne Neustart. Technik (Faktor, Vorzeichen, Ports, Passwörter) bleibt in der `.env`, weil Telegraf sie braucht.
+- **Überwachung** (Änderung 12/2026, `alerts.py`): ab 28 Tagen Messdaten, Vergleich der letzten 7 Tage mit den 28 davor, nur gemessene Stunden, Ergebnis 10 Minuten gecacht, Anzeige oben in der Übersicht (ausblendbar). Ohne Wetterdaten dient die jeweils andere Anlage als „Sonnenmesser“: Volleinspeisung ≈ 0 bei Überschuss an Z1 (≥ 2 h) → Ausfall; ganzer Tag Z2 < 3 % des Üblichen → Ausfall/Schnee; Verhältnis Z2 : Z1-Überschuss mittags (10–15 Uhr) unter 75 % bzw. Z1-Überschuss unter 60 % des Üblichen → Teilausfall; Grundlast 0–4 Uhr +25 % und +0,4 kW über eine Woche oder eine Nacht ≥ 2× → Hinweis mit kWh und € pro Jahr. Mit den Simulatordaten: keine Fehlmeldung an 540 Prüfzeitpunkten, eingebaute Ausfälle erkannt (Teilausfall ab etwa 30–40 %).
 - Backup: `backup`-Container nachts – verlustfreier Voll-Export (14 täglich / 12 monatlich) + CSV pro Tag (dauerhaft). Hyper Backup sichert den Backup-Ordner (nicht den laufenden DB-Ordner). `restore.sh` spielt ein Backup zurück (lokal getestet: löschen → wiederherstellen → Summen identisch).
 
 ## Entwicklung

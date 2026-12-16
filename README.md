@@ -15,25 +15,63 @@ Hichi-Lesekopf Z2 ─┘                                                  └─
 | `app/` | Web-App (Python/FastAPI + HTML/JS), Tests |
 | `telegraf/`, `mosquitto/` | Konfiguration der Datenkette |
 | `tasmota/` | Scripts und Anleitung für die Leseköpfe |
+| `ZAEHLERWECHSEL.md` | Anleitung: Faktor ändern, Zähler- oder Wandlertausch |
 | `backup/` | Backup-Dienst |
 | `simulator/` | Testdaten für die Entwicklung |
-| `docs/mockups/` | Designentwürfe |
+| `docs/mockups/` | Designentwürfe aus der Konzeptphase (Archiv, wird nicht mehr gepflegt) |
 
 ---
 
 ## Einrichtung auf der Synology
 
-Einmalig, dauert etwa 30 Minuten. Alles Weitere läuft danach über `./deploy.sh`.
+Einmalig, dauert etwa 45 Minuten. Danach läuft alles Weitere über `./deploy.sh`.
 
-### 1. Vorbereitung im DSM
+### Was installiert wird
 
-1. **Paket-Zentrum:** „Container Manager“ und „Git Server“ installieren (Git Server liefert den Befehl `git`).
-2. **Systemsteuerung → Terminal & SNMP:** SSH aktivieren.
-3. **File Station:** Im Ordner `docker` zwei Ordner anlegen: `hofwatt` (Programm) und `hofwatt-data` (Daten).
+Hofwatt besteht aus fünf Docker-Containern, die gemeinsam über `docker-compose.yml` gestartet werden:
 
-### 2. Zugriff auf das GitHub-Repo (Deploy-Key)
+| Container | Aufgabe | Image | Port auf der NAS |
+|---|---|---|---|
+| `mosquitto` | MQTT-Broker, empfängt die Werte der Leseköpfe | wird geladen (`eclipse-mosquitto`) | `1883` |
+| `telegraf` | liest MQTT und schreibt in die Datenbank | wird geladen (`telegraf`) | – |
+| `victoriametrics` | Zeitreihendatenbank, hält alle Messwerte | wird geladen (`victoria-metrics`) | `8428` |
+| `app` | die Hofwatt-App | wird **auf der NAS gebaut** (`app/Dockerfile`) | `8080` |
+| `backup` | nächtliches Backup | wird **auf der NAS gebaut** (`backup/Dockerfile`) | – |
 
-Per SSH auf der NAS anmelden (`ssh <benutzer>@<NAS-IP>`), dann:
+Programm und Daten liegen getrennt:
+
+- `/volume1/docker/hofwatt` – das Git-Repo mit Code und `.env`. Kann jederzeit neu geklont werden.
+- `/volume1/docker/hofwatt-data` – alle Daten: `victoriametrics/` (Datenbank), `mosquitto/`, `app/` (Einstellungen der App), `backup/`. **Das ist der wertvolle Teil.**
+
+### 1. Voraussetzungen im DSM
+
+1. **DSM 7.2 oder neuer.**
+2. **Paket-Zentrum:** **Container Manager** installieren (bringt Docker und Docker Compose mit) und **Git Server** (liefert den Befehl `git`).
+3. **Systemsteuerung → Terminal & SNMP:** **SSH-Dienst aktivieren**. Anmelden muss sich ein Benutzer der Gruppe `administrators`, denn Docker braucht `sudo`.
+4. **Feste IP für die NAS:** im Router (z. B. Fritzbox → Heimnetz → Netzwerk → Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“). Die Leseköpfe senden an diese Adresse.
+5. **File Station:** Im freigegebenen Ordner `docker` zwei Ordner anlegen: `hofwatt` und `hofwatt-data`. (Fehlt der Ordner `docker`, legt ihn der Container Manager beim ersten Start an, oder unter Systemsteuerung → Freigegebener Ordner selbst anlegen.)
+
+### 2. Per SSH anmelden
+
+Am PC ein Terminal öffnen (Windows: PowerShell, Mac: Terminal):
+
+```bash
+ssh <benutzer>@<NAS-IP>
+```
+
+Alle folgenden Befehle laufen auf der NAS. Fragt `sudo` nach einem Passwort, ist es das DSM-Passwort des Benutzers.
+
+Kurzer Test, ob Docker und Git da sind:
+
+```bash
+sudo docker compose version && git --version
+```
+
+Beides muss eine Versionsnummer ausgeben. (Bei älteren Versionen heißt der Befehl `docker-compose` mit Bindestrich – `deploy.sh` kommt mit beidem zurecht.)
+
+### 3. Zugriff auf das GitHub-Repo (Deploy-Key)
+
+Das Repo ist privat. Die NAS bekommt einen eigenen Schlüssel, der nur lesen darf:
 
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/hofwatt_deploy -N "" -C "hofwatt-nas"
@@ -47,36 +85,163 @@ printf 'Host github.com\n  IdentityFile ~/.ssh/hofwatt_deploy\n  IdentitiesOnly 
 cat ~/.ssh/hofwatt_deploy.pub
 ```
 
-Den ausgegebenen Schlüssel bei GitHub eintragen: Repo → **Settings → Deploy keys → Add deploy key**, Haken bei „Allow write access“ **nicht** setzen.
+Die ausgegebene Zeile (beginnt mit `ssh-ed25519`) bei GitHub eintragen: Repo → **Settings → Deploy keys → Add deploy key**, Titel z. B. „Synology“, Haken bei „Allow write access“ **nicht** setzen.
 
-### 3. Code holen und einstellen
+Test (die Frage nach dem Fingerabdruck mit `yes` beantworten):
+
+```bash
+ssh -T git@github.com
+```
+
+Erwartet: „Hi RainerZufall00/hofwatt! You've successfully authenticated …“.
+
+### 4. Code holen
 
 ```bash
 git clone git@github.com:RainerZufall00/hofwatt.git /volume1/docker/hofwatt
 ```
 
 ```bash
-cd /volume1/docker/hofwatt && cp .env.example .env && vi .env
+cd /volume1/docker/hofwatt
 ```
 
-In der `.env` mindestens anpassen:
+### 5. `.env` anlegen
 
-- `MQTT_PASSWORD` – eigenes Passwort (brauchen auch die Leseköpfe)
-- `HOFWATT_FAKTOR_Z2` – Wandlerfaktor von Zähler 2, sobald bekannt
-- `HOFWATT_STROMPREIS_CT`, `HOFWATT_EINSPEISEVERGUETUNG_CT` – eure Tarife (Vorgaben für den Akku-Rechner)
-- Ports, falls 8080, 8428 oder 1883 auf der NAS schon belegt sind
+Die `.env` enthält Passwörter und Technik-Einstellungen. Sie liegt nur auf der NAS und kommt nie ins Git.
 
-### 4. Starten
+```bash
+cp .env.example .env && vi .env
+```
+
+(`vi`: `i` zum Schreiben, `Esc` und dann `:wq` + Enter zum Speichern und Beenden, `:q!` zum Abbrechen ohne Speichern.)
+
+Anpassen:
+
+- `MQTT_PASSWORD` – eigenes Passwort, **Pflicht** (brauchen auch die Leseköpfe). Ohne Änderung bricht `deploy.sh` ab.
+- `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` – Wandlerfaktoren (z. B. 250/5 A → 50). Unsicher? Erst einmal 50 lassen, später korrigieren – die App rechnet dann alle Daten neu ([ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)).
+- `HOFWATT_DATA` – bleibt `/volume1/docker/hofwatt-data`.
+- `VM_DELETE_KEY` und `HOFWATT_EINSTELLUNGEN_PIN` leer lassen, die legt `deploy.sh` an.
+
+### 6. Ports prüfen
+
+Hofwatt braucht auf der NAS die Ports 8080 (App), 8428 (Datenbank) und 1883 (MQTT). Prüfen, ob schon etwas darauf läuft:
+
+```bash
+sudo netstat -tlnp | grep -E ':(8080|8428|1883) '
+```
+
+Keine Ausgabe = alles frei. Sonst in der `.env` einen anderen Port wählen, z. B. `APP_PORT=8090`. **Häufig belegt:** 1883 durch einen MQTT-Broker von Home Assistant auf derselben NAS → `MQTT_PORT=1884` setzen und diesen Port dann auch in den Leseköpfen eintragen.
+
+### 7. Images bauen und Container starten
 
 ```bash
 ./deploy.sh
 ```
 
-Das Skript holt den aktuellen Stand, baut die App, startet alle Dienste und prüft, ob sie laufen. Am Ende steht die Adresse der App.
+Das Skript erledigt alles:
 
-### 5. Leseköpfe einrichten
+1. prüft die `.env`, erzeugt Löschschlüssel und PIN (die PIN wird angezeigt)
+2. holt den neuesten Stand von GitHub (Branch `main`)
+3. legt die Datenordner in `hofwatt-data` an
+4. lädt die fertigen Images (Mosquitto, Telegraf, VictoriaMetrics) und **baut** die Images `hofwatt-app` und `hofwatt-backup` (`docker compose build --pull`)
+5. erstellt und startet alle fünf Container (`docker compose up -d`)
+6. wartet, bis App und Datenbank antworten, und zeigt den Status
+7. räumt alte Images auf
 
-Siehe [tasmota/README.md](tasmota/README.md). Danach nach einer Minute die App öffnen – „Zuletzt aktualisiert vor … s“ zeigt, dass Daten ankommen.
+Der erste Lauf dauert 3–10 Minuten (Images laden, App bauen), spätere Läufe meist unter einer Minute. Am Ende steht:
+
+```
+✓ Hofwatt läuft: http://192.168.x.y:8080
+  Einstellungen: http://192.168.x.y:8080/#einstellungen (PIN: HOFWATT_EINSTELLUNGEN_PIN in der .env)
+```
+
+<details>
+<summary>Dasselbe von Hand (ohne <code>deploy.sh</code>)</summary>
+
+Nur zum Verständnis oder zur Fehlersuche – im Alltag immer `./deploy.sh` nehmen.
+
+```bash
+cd /volume1/docker/hofwatt
+mkdir -p /volume1/docker/hofwatt-data/victoriametrics /volume1/docker/hofwatt-data/mosquitto /volume1/docker/hofwatt-data/backup /volume1/docker/hofwatt-data/app
+sudo docker compose pull mosquitto telegraf victoriametrics   # fertige Images laden
+sudo docker compose build --pull                              # hofwatt-app und hofwatt-backup bauen
+sudo docker compose up -d                                     # Container erstellen und starten
+sudo docker compose ps                                        # Status
+```
+
+`VM_DELETE_KEY` und `HOFWATT_EINSTELLUNGEN_PIN` müssen dann selbst in die `.env` eingetragen werden.
+</details>
+
+### 8. Prüfen, ob alles läuft
+
+```bash
+sudo docker compose ps
+```
+
+Alle fünf Container müssen `Up` bzw. `running` zeigen, die App nach etwa 30 Sekunden zusätzlich `(healthy)`. Dann im Browser `http://<NAS-IP>:8080` öffnen – ohne Leseköpfe steht dort „Noch keine Daten“, das ist richtig.
+
+Die Container erscheinen auch im **Container Manager** unter „Container“. Dort bitte nichts bearbeiten oder löschen: Gesteuert wird Hofwatt nur über `./deploy.sh` und `docker compose` im Ordner `/volume1/docker/hofwatt`.
+
+**Firewall:** Ist in DSM die Firewall aktiv (Systemsteuerung → Sicherheit → Firewall), die Ports 8080 und 1883 für das Heimnetz freigeben, 8428 nur, wenn Grafana o. Ä. von einem anderen Gerät zugreifen soll.
+
+### 9. Einstellungen in der App
+
+In der App ganz unten auf **Einstellungen** tippen (oder `http://<NAS-IP>:8080/#einstellungen`), PIN eingeben, **Bearbeiten**:
+
+- **Strompreise:** Arbeitspreis für den Netzbezug und die Vergütung nach Ende der EEG-Vergütung (netto)
+- **PV-Anlagen:** jede Anlage einzeln mit Zähler, kWp, EEG-Vergütung und Inbetriebnahme. Das Ende der EEG-Vergütung rechnet die App selbst aus (31.12. des 20. Jahres), es lässt sich aber auch eintragen. Der Akku-Rechner nutzt die Anlagen an Zähler 1.
+- **Vorgaben für den Akku-Rechner:** Akkupreis, Fixkosten, Wirkungsgrad, Alterung, Lebensdauer, laufende Kosten
+- **Zähler- und Wandlertausch:** siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)
+
+Gespeichert wird in `hofwatt-data/app/einstellungen.json`, die nächtlich mitgesichert wird. Änderungen wirken sofort, ohne Neustart. Wandlerfaktor, Vorzeichen der Leistung, Ports und Passwörter bleiben in der `.env` (die Seite zeigt sie unter „Technik“ nur an), weil auch Telegraf sie braucht. Die PIN steht in der `.env`:
+
+```bash
+grep PIN /volume1/docker/hofwatt/.env
+```
+
+### 10. Leseköpfe einrichten
+
+Siehe [tasmota/README.md](tasmota/README.md): MQTT-Server = IP der NAS, Port = `MQTT_PORT`, Benutzer/Passwort aus der `.env`, Topic `hofwatt_z1` bzw. `hofwatt_z2`.
+
+Prüfen, ob Werte ankommen (zeigt die nächsten zwei Nachrichten der Köpfe, Passwort aus der `.env` einsetzen):
+
+```bash
+sudo docker compose exec mosquitto mosquitto_sub -u hofwatt -P '<MQTT_PASSWORD>' -t 'tele/+/SENSOR' -v -C 2
+```
+
+Danach nach einer Minute die App öffnen – „Zuletzt aktualisiert vor … s“ und die Zählerstände unten zeigen, dass alles durchläuft. Den Display-Wert am Zähler mit dem kleinen „Display: …“ unter dem Zählerstand vergleichen.
+
+### 11. App aufs Handy
+
+Siehe [App aufs Handy und Tablet](#app-aufs-handy-und-tablet).
+
+### 12. Am nächsten Morgen
+
+- **Backup prüfen:** Es läuft nachts um 2:30 Uhr.
+  ```bash
+  ls -lh /volume1/docker/hofwatt-data/backup/voll/
+  ```
+  Dort müssen `hofwatt-<Datum>.native.gz` (und, sobald etwas gespeichert wurde, `hofwatt-<Datum>.einstellungen.json`) liegen.
+- **Hyper Backup** einrichten: den Ordner `docker/hofwatt-data/backup` auf ein externes Ziel sichern (siehe [Backup](#backup)).
+- Nach ein bis zwei Tagen **Wandlerfaktor plausibel?** (siehe tasmota/README.md, Punkt „Prüfen“).
+
+### Nützliche Befehle
+
+Immer im Ordner `/volume1/docker/hofwatt`:
+
+| Was | Befehl |
+|---|---|
+| Status aller Container | `sudo docker compose ps` |
+| Logs ansehen | `sudo docker compose logs --tail 50 app` (oder `telegraf`, `mosquitto`, `victoriametrics`, `backup`) |
+| Logs live verfolgen | `sudo docker compose logs -f telegraf` (Ende mit Strg+C) |
+| Einen Container neu starten | `sudo docker compose restart app` |
+| Alles anhalten / wieder starten | `sudo docker compose stop` / `sudo docker compose start` |
+| `.env` geändert | `./deploy.sh` |
+| Neueste Version installieren | `./deploy.sh` |
+| Nur die App neu bauen | `sudo docker compose build app && sudo docker compose up -d app` |
+| Backup sofort auslösen | `sudo docker compose exec backup /usr/local/bin/backup.sh` |
+
+`sudo docker compose down` entfernt die Container (nicht die Daten); `./deploy.sh` erstellt sie wieder. Die Daten in `hofwatt-data` bleiben bei allen Befehlen erhalten.
 
 ---
 
@@ -93,6 +258,14 @@ Falls eine neue Version Probleme macht, auf einen älteren Stand zurück (Commit
 ```
 
 Die Messdaten bleiben dabei immer unberührt – sie liegen getrennt in `hofwatt-data`.
+
+---
+
+## Wandlerfaktor und Zählertausch
+
+Faktor falsch eingetragen, Zähler oder Wandler getauscht? → **[ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)**: Schritt-für-Schritt-Anleitung mit Checklisten und Hilfe bei Fehlern.
+
+Kurz: Gespeichert werden immer die Display-Werte, Faktor und Tausch rechnet die App erst beim Anzeigen ein. Ein falscher Faktor wird in der `.env` korrigiert (dann `./deploy.sh`), ein Tausch in der App unter „Einstellungen“ eingetragen – in beiden Fällen stimmen alle Daten rückwirkend.
 
 ---
 
@@ -117,6 +290,7 @@ Der Dienst `backup` sichert jede Nacht um 2:30 Uhr nach `hofwatt-data/backup/`:
 | `voll/` | kompletter, verlustfreier Export (für `restore.sh`) | 14 Tage |
 | `monat/` | Stand am Monatsersten | 12 Monate |
 | `csv/<Jahr>/` | eine lesbare CSV-Datei pro Tag (Zeit in UTC); fehlt eine, wird sie bis zu 7 Tage später nachgeholt | für immer |
+| `voll/*.einstellungen.json` | Einstellungen der App (Preise, PV-Anlagen, Zählertausch) | 14 Tage |
 
 Ist die Datenbank beim Backup nicht erreichbar, bricht es ab (Meldung im Log von `backup`): Es entsteht keine leere Datei und die vorhandenen Backups bleiben erhalten.
 
@@ -142,19 +316,29 @@ Alles löschen und durch das Backup ersetzen (z. B. auf einer neuen NAS):
 ./restore.sh /volume1/docker/hofwatt-data/backup/voll/hofwatt-2026-10-13.native.gz --leeren
 ```
 
+Einstellungen der App zurückholen (die aktuelle Datei wird dabei ersetzt; die Fassung vor dem letzten Speichern liegt außerdem als `einstellungen.bak` daneben):
+
+```bash
+cp /volume1/docker/hofwatt-data/backup/voll/hofwatt-2026-10-13.einstellungen.json /volume1/docker/hofwatt-data/app/einstellungen.json
+sudo docker compose restart app
+```
+
 ---
 
 ## Daten ohne die App nutzen
 
 Die Datenbank ist im Heimnetz unter `http://<NAS-IP>:8428` erreichbar (Port `VM_PORT`). Lesen geht ohne Passwort, Löschen nur mit dem Schlüssel `VM_DELETE_KEY` aus der `.env`.
 
-**Messreihen** (Tag `zaehler` = `z1` oder `z2`, alle Werte mit Wandlerfaktor, `*_roh` = Display-Werte):
+**Messreihen** (Tag `zaehler` = `z1` oder `z2`):
 
 ```
-strom_bezug_kwh            strom_bezug_kwh_roh
-strom_einspeisung_kwh      strom_einspeisung_kwh_roh     # z1 = Überschuss, z2 = Volleinspeisung
-strom_leistung_w           strom_leistung_w_roh          # + Bezug, − Einspeisung
+strom_bezug_kwh_roh        strom_bezug_kwh
+strom_einspeisung_kwh_roh  strom_einspeisung_kwh         # z1 = Überschuss, z2 = Volleinspeisung
+strom_leistung_w_roh       strom_leistung_w              # + Bezug, − Einspeisung
 ```
+
+- `*_roh` sind die **Display-Werte** – sie stimmen immer und sind die Grundlage der App.
+- Die Reihen ohne `_roh` sind beim Speichern mit dem damals eingetragenen Faktor multipliziert (bequem für Grafana). Wurde der Faktor später korrigiert oder ein Zähler getauscht, stimmen sie für die Zeit davor nicht bzw. machen beim Tausch einen Sprung. Für genaue Auswertungen über lange Zeiträume daher `*_roh` × Faktor nehmen.
 
 **Alles als CSV exportieren** (z. B. für Excel):
 
@@ -183,26 +367,31 @@ Grafana (z. B. als eigener Container) → **Verbindungen → Datenquelle hinzuf�
 
 | Variable | Bedeutung |
 |---|---|
-| `HOFWATT_DATA` | Ablage für Datenbank, Backups, MQTT (NAS: `/volume1/docker/hofwatt-data`) |
+| `HOFWATT_DATA` | Ablage für Datenbank, Backups, MQTT und die Einstellungen der App (NAS: `/volume1/docker/hofwatt-data`) |
 | `APP_PORT`, `VM_PORT`, `MQTT_PORT` | Ports auf der NAS |
 | `MQTT_USER`, `MQTT_PASSWORD` | Zugang zum eigenen MQTT-Broker (Leseköpfe + Telegraf) |
 | `VM_DELETE_KEY` | Schlüssel zum Löschen in der Datenbank; legt `deploy.sh` selbst an |
-| `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` | Wandlerfaktoren |
+| `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` | aktuelle Wandlerfaktoren; eine Korrektur wirkt auf alle Daten |
 | `HOFWATT_MAX_KW` | größte mögliche Leistung; größere Sprünge im Zählerstand gelten als Lesefehler |
-| `HOFWATT_LEISTUNG_INVERTIERT` | Zähler mit umgekehrtem Vorzeichen bei der Leistung, z. B. `z2` |
-| `HOFWATT_ZAEHLERTAUSCH` | Ausgleich nach Zählertausch (Beispiel in `.env.example`) |
-| `HOFWATT_STROMPREIS_CT`, `HOFWATT_EINSPEISEVERGUETUNG_CT`, `HOFWATT_AKKUPREIS_EUR_KWH` | Vorgaben für den Akku-Rechner |
+| `HOFWATT_LEISTUNG_INVERTIERT` | Zähler mit umgekehrtem Vorzeichen bei der Leistung, z. B. `z2` (gilt für neu gespeicherte Werte und die App) |
+| `HOFWATT_EINSTELLUNGEN_PIN` | PIN zum Ändern der Einstellungen in der App; legt `deploy.sh` selbst an |
 | `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_MONTHLY` | Aufbewahrung der Voll-Backups |
 
-Nach einer Änderung: `./deploy.sh`.
+Nach einer Änderung: `./deploy.sh`. Preise, PV-Anlagen, Akku-Vorgaben und Zählertausch stehen nicht in der `.env`, sondern werden in der App unter „Einstellungen“ gepflegt (siehe oben).
 
 ---
 
 ## Wenn etwas nicht stimmt
 
+- **`./deploy.sh` bricht beim Bauen ab** (z. B. „temporary error“, „could not resolve“): Die NAS kommt beim Bauen nicht ins Internet (Pakete für Python bzw. Alpine). DNS und Gateway unter Systemsteuerung → Netzwerk prüfen, dann erneut `./deploy.sh`.
+- **„permission denied … docker.sock“:** Docker-Befehle mit `sudo` aufrufen (`deploy.sh` macht das selbst).
+- **„port is already allocated“ / „address already in use“:** Ein Port ist belegt, siehe Schritt 6 der Einrichtung.
+- **„App oder Datenbank antworten nicht“ nach `./deploy.sh`:** `sudo docker compose logs --tail 30 app` zeigt die Ursache, meist ein Tippfehler in der `.env` (z. B. `HOFWATT_FAKTOR_Z2=40,0` statt `40`).
 - **App zeigt „Zähler … sendet gerade keine Daten“:** Lesekopf hat kein WLAN/Strom oder sitzt nicht richtig. Tasmota-Weboberfläche des Kopfs öffnen.
 - **Logs ansehen:** `sudo docker compose logs --tail 50 telegraf` (oder `app`, `mosquitto`, `victoriametrics`).
-- **Werte unplausibel:** Display-Wert am Zähler × Faktor mit dem Zählerstand in der App vergleichen; in der App steht der Display-Wert klein darunter.
+- **Werte unplausibel:** Display-Wert am Zähler × Faktor mit dem Zählerstand in der App vergleichen; in der App steht der Display-Wert klein darunter. Ist der Faktor falsch, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md).
+- **„Die neuen Werte von Zähler … passen nicht zum bisherigen Zählerstand“:** meist ein Zählertausch, der noch nicht in den Einstellungen steht, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md). Sonst sitzt der Lesekopf evtl. auf dem falschen Zähler.
+- **Hinweis oben in der Übersicht (z. B. „Volleinspeisung liefert nichts“, „Grundlast nachts gestiegen“):** Die App vergleicht ab vier Wochen Messdaten jeden Tag mit den Wochen davor. Was genau geprüft wird, steht unter Einstellungen → Überwachung. Ein Hinweis lässt sich ausblenden; tritt die Auffälligkeit später erneut auf, erscheint er wieder.
 - **„≈“ an einem Balken:** In diesem Zeitraum fehlten Messwerte; der Wert ist gleichmäßig verteilt geschätzt. Die Summe über die Lücke stimmt trotzdem.
 
 ---
