@@ -1,5 +1,7 @@
 # Hofwatt – alle Dienste. Start auf der NAS über ./deploy.sh, lokal mit:
 #   docker compose --profile dev up -d --build
+# App und Backup baut GitHub (.github/workflows/images.yml) und legt sie in ghcr.io ab; deploy.sh lädt sie
+# (HOFWATT_TAG = Stand des Codes) und baut nur selbst, wenn es sie nicht laden kann.
 # Einstellungen stehen in .env (Vorlage: .env.example).
 name: hofwatt
 
@@ -65,7 +67,7 @@ services:
   backup:
     <<: *common
     build: ./backup
-    image: hofwatt-backup
+    image: ghcr.io/rainerzufall00/hofwatt-backup:${HOFWATT_TAG:-latest}
     environment:
       TZ: Europe/Berlin
       VM_URL: http://victoriametrics:8428
@@ -79,7 +81,7 @@ services:
   app:
     <<: *common
     build: ./app
-    image: hofwatt-app
+    image: ghcr.io/rainerzufall00/hofwatt-app:${HOFWATT_TAG:-latest}
     environment:
       TZ: Europe/Berlin
       VM_URL: http://victoriametrics:8428
