@@ -233,6 +233,7 @@ Nach einer Änderung: `./deploy.sh`. Preise, PV-Anlagen, Akku-Vorgaben und Zähl
 - **Logs ansehen:** `sudo docker compose logs --tail 50 telegraf` (oder `app`, `mosquitto`, `victoriametrics`).
 - **Werte unplausibel:** Display-Wert am Zähler × Faktor mit dem Zählerstand in der App vergleichen; in der App steht der Display-Wert klein darunter. Ist der Faktor falsch, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md).
 - **„Die neuen Werte von Zähler … passen nicht zum bisherigen Zählerstand“:** meist ein Zählertausch, der noch nicht in den Einstellungen steht, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md). Sonst sitzt der Lesekopf evtl. auf dem falschen Zähler.
+- **Hinweis oben in der Übersicht (z. B. „Volleinspeisung liefert nichts“, „Grundlast nachts gestiegen“):** Die App vergleicht ab vier Wochen Messdaten jeden Tag mit den Wochen davor. Was genau geprüft wird, steht unter Einstellungen → Überwachung. Ein Hinweis lässt sich ausblenden; tritt die Auffälligkeit später erneut auf, erscheint er wieder.
 - **„≈“ an einem Balken:** In diesem Zeitraum fehlten Messwerte; der Wert ist gleichmäßig verteilt geschätzt. Die Summe über die Lücke stimmt trotzdem.
 
 ---

@@ -451,3 +451,86 @@ def test_settings_api_without_pin_is_read_only(api, monkeypatch):
     assert client.get("/api/settings").json()["pin_set"] is False
     r = client.put("/api/settings", json={}, headers={"X-Hofwatt-Pin": ""})
     assert r.status_code == 403 and "HOFWATT_EINSTELLUNGEN_PIN" in r.json()["detail"]
+
+
+# ---------- Auffälligkeiten (Wechselrichter-Ausfall, Grundlast) ----------
+
+import math  # noqa: E402
+
+ALERT_NOW = datetime(2026, 6, 20, 16, 30, tzinfo=TZ)
+
+
+def farm_samples(days, now=ALERT_NOW, change=None, step=300):
+    """Hof mit Sonne (10–15 Uhr kräftig), 60 kWp hinter Zähler 1, 40 kWp Volleinspeisung, Grundlast 1,2 kW.
+    `change(dt)` → (Faktor PV Zähler 1, Faktor PV Zähler 2, zusätzlicher Verbrauch in kW)."""
+    end = int(now.timestamp())
+    start = end - days * 86400
+    kwh = {("z1", "bezug_kwh"): 1000.0, ("z1", "einspeisung_kwh"): 5000.0, ("z2", "bezug_kwh"): 10.0, ("z2", "einspeisung_kwh"): 8000.0}
+    s = {k: [] for k in kwh}
+    for t in range(start, end, step):
+        dt = datetime.fromtimestamp(t, TZ)
+        h = dt.hour + dt.minute / 60
+        sun = max(0.0, math.sin((h - 5) / 16 * math.pi)) ** 1.5 * (0.7 + 0.3 * ((dt.day * 7) % 5) / 4)  # Tage verschieden sonnig
+        f1, f2, extra = change(dt) if change else (1, 1, 0)
+        load = (6.0 if 6 <= h < 20 else 1.2) + extra
+        net = load - 45 * sun * f1
+        hours = step / 3600
+        kwh[("z1", "bezug_kwh")] += max(net, 0) * hours
+        kwh[("z1", "einspeisung_kwh")] += max(-net, 0) * hours
+        kwh[("z2", "einspeisung_kwh")] += 30 * sun * f2 * hours
+        for k, v in kwh.items():
+            s[k].append((t, v))
+    return s
+
+
+def alert_ids(samples, now=ALERT_NOW):
+    res = asyncio.run(service_at(samples, now).alerts())
+    return res, [a["id"] for a in res["items"]]
+
+
+def test_alerts_wait_for_four_weeks_of_data():
+    res, _ = alert_ids(farm_samples(20))
+    assert res == {"active": False, "days_left": 8, "items": []}
+
+
+def test_alerts_quiet_on_normal_operation():
+    res, ids = alert_ids(farm_samples(40))
+    assert res["active"] and ids == []
+
+
+def test_alert_full_feed_in_inverter_down_today():
+    res, ids = alert_ids(farm_samples(40, change=lambda dt: (1, 0 if dt.date() == ALERT_NOW.date() and dt.hour >= 9 else 1, 0)))
+    assert ids == ["z2_aus"] and "Heute von 9 bis 16 Uhr" in res["items"][0]["text"]
+
+
+def test_alert_full_feed_in_delivers_less():
+    since = date(2026, 6, 16)
+    res, ids = alert_ids(farm_samples(40, change=lambda dt: (1, 0.5 if dt.date() >= since else 1, 0)))
+    assert ids == ["z2_weniger"] and re.match(r"Seit 16\.06\. liefert die Volleinspeisung mittags rund (49|50|51) % weniger", res["items"][0]["text"])
+
+
+def test_alert_less_surplus_at_meter_1():
+    since = date(2026, 6, 15)
+    _, ids = alert_ids(farm_samples(40, change=lambda dt: (0.5 if dt.date() >= since else 1, 1, 0)))
+    assert ids == ["z1_weniger"]
+
+
+def test_alert_base_load_rises():
+    since = date(2026, 6, 14)
+    res, ids = alert_ids(farm_samples(40, change=lambda dt: (1, 1, 1.0 if dt.date() >= since else 0)))
+    assert ids == ["grundlast"]
+    assert "2,2 kW" in res["items"][0]["text"] and "1,2 kW" in res["items"][0]["text"] and "8.760 kWh" in res["items"][0]["text"]
+    assert "2.453 €" in res["items"][0]["text"]  # 8.760 kWh × 28 ct
+
+
+def test_alert_single_night_spike():
+    res, ids = alert_ids(farm_samples(40, change=lambda dt: (1, 1, 4.0 if dt.date() == ALERT_NOW.date() and dt.hour < 4 else 0)))
+    assert ids == ["grundlast_nacht"] and "Letzte Nacht" in res["items"][0]["text"]
+
+
+def test_alert_winter_day_without_full_feed_in():
+    winter = datetime(2026, 1, 20, 16, 30, tzinfo=TZ)
+    yesterday = date(2026, 1, 19)
+    # Winter: Zähler 1 hat kaum Überschuss (hoher Verbrauch), Zähler 2 gestern ganz ohne Ertrag (Schnee oder Ausfall)
+    res, ids = alert_ids(farm_samples(40, now=winter, change=lambda dt: (0.1, 0 if dt.date() == yesterday else 0.3, 0)), now=winter)
+    assert ids == ["z2_aus"] and "Schnee" in res["items"][0]["text"]

@@ -86,6 +86,22 @@ window.HWSettings = (() => {
     return list + `<button type="button" class="st-add" data-add="zaehlertausch">+ Tausch eintragen</button>`;
   }
 
+  function watchHtml() {
+    const w = cfg.ueberwachung;
+    const status = !w.active ? `<p><b>Startet in ${w.days_left} ${w.days_left === 1 ? 'Tag' : 'Tagen'}</b> – die Prüfungen brauchen vier Wochen Messdaten zum Vergleich.</p>`
+      : w.items.length ? `<p><b>Aktuell ${w.items.length === 1 ? 'eine Auffälligkeit' : `${w.items.length} Auffälligkeiten`}:</b> ${w.items.map(a => esc(a.title)).join(' · ')} (Details in der Übersicht, auch ausgeblendete)</p>`
+      : '<p><b>Aktiv</b> – zurzeit keine Auffälligkeiten.</p>';
+    return `<section class="card st-watch"><h3>Überwachung</h3>${status}
+      <p class="st-hint">Verglichen wird mit dem eigenen Verlauf der vier Wochen davor, nur mit gemessenen Stunden. Hinweise erscheinen oben in der Übersicht und lassen sich dort ausblenden. Geprüft wird:</p>
+      <ul>
+        <li>Volleinspeisung liefert nichts, obwohl an Zähler 1 Überschuss eingespeist wird (die Sonne scheint) – mindestens zwei Stunden am Stück</li>
+        <li>Volleinspeisung hat einen ganzen Tag kaum etwas geliefert (Ausfall oder Schnee)</li>
+        <li>Volleinspeisung liefert mittags mindestens 25 % weniger als sonst bei vergleichbarer Sonne (z. B. ein Wechselrichter oder Strang aus)</li>
+        <li>Überschuss an Zähler 1 mindestens 40 % kleiner als sonst bei vergleichbarer Sonne (Eigenverbrauchsanlage oder höherer Verbrauch)</li>
+        <li>Grundlast nachts über eine Woche um mindestens 25 % und 0,4 kW gestiegen, oder eine einzelne Nacht mit ungewöhnlich hohem Verbrauch</li>
+      </ul></section>`;
+  }
+
   function lockHtml() {
     if (!cfg.pin_set) return '<p class="st-hint">Ändern ist ausgeschaltet: In der .env auf der NAS fehlt <code>HOFWATT_EINSTELLUNGEN_PIN</code> (./deploy.sh legt sie an).</p>';
     if (pin != null) return '<div class="st-lockrow"><span class="st-unlocked">Bearbeiten aktiv</span><button type="button" class="st-btn" data-act="lock">Sperren</button></div>';
@@ -124,6 +140,7 @@ window.HWSettings = (() => {
           ${swapsHtml()}
         </section>
       </fieldset>
+      ${watchHtml()}
       <section class="card"><h3>Technik <small class="st-hint">nur in der .env auf der NAS änderbar</small></h3>
         <dl class="st-fixed">
           <dt>Wandlerfaktor Zähler 1</dt><dd>×${HW.num(f.faktor.z1)}</dd>

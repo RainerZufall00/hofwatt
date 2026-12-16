@@ -233,3 +233,13 @@ table.meters .raw, table.meters .what { display: block; font-size: 13px; color: 
 @media (max-width: 759px) {
   .st-bar { bottom: calc(72px + env(safe-area-inset-bottom)); }
 }
+
+/* Auffälligkeiten */
+.alerts { display: grid; gap: 8px; margin-bottom: 14px; }
+.alert { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; background: var(--surface); border-left: 4px solid var(--c-bezug); border-radius: 12px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.alert b { font-size: 16px; }
+.alert p { margin: 4px 0 0; font-size: 15px; color: var(--muted); }
+.alert-hide { flex: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); background: none; border: 1px solid var(--grid); border-radius: 10px; min-height: 40px; padding: 0 12px; cursor: pointer; }
+@media (max-width: 759px) { .alert { flex-direction: column; gap: 8px; } .alert-hide { align-self: flex-end; } }
+.st-watch li { margin: 4px 0; font-size: 15px; }
+.st-watch ul { margin: 6px 0 10px; padding-left: 20px; color: var(--muted); }

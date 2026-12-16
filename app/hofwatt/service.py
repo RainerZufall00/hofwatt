@@ -10,6 +10,7 @@ import bisect
 import time
 from datetime import date, timedelta
 
+from . import alerts
 from .config import Settings
 from .periods import Period, local, period, same_span_end, shift, ts_of
 from .series import Counter, clean
@@ -48,12 +49,14 @@ class Service:
         self._first_data: tuple[float, int] | None = None
         self._akku: tuple[float, dict] | None = None
         self._rejected: tuple[float, list[str]] | None = None
+        self._alerts: tuple[float, dict] | None = None
 
     def apply(self, settings: Settings) -> None:
         """Neue Einstellungen übernehmen (nach dem Speichern auf der Einstellungsseite)."""
         self.s = settings
         self._akku = None
         self._rejected = None
+        self._alerts = None
 
     def now(self) -> int:
         return int(self.clock())
@@ -203,11 +206,12 @@ class Service:
 
     async def live(self) -> dict:
         now = self.now()
-        values, seen, power, rejected = await asyncio.gather(
+        values, seen, power, rejected, found = await asyncio.gather(
             self.vm.instant(f"last_over_time({COUNTERS}[1d]) keep_metric_names", now),
             self.vm.instant(f"tlast_over_time({COUNTERS}[1d]) keep_metric_names", now),
             self.vm.instant("last_over_time(strom_leistung_w_roh[1m])", now),
             self.rejected(),
+            self.alerts(),
         )
         meters = {z: {"zaehler": z, "faktor": self.s.factor_at(z, now), "last_seen": None} for z in ("z1", "z2")}
         for metric, v in values:
@@ -239,6 +243,7 @@ class Service:
             "meters": list(meters.values()),
             "stale": [z for z, m in meters.items() if not m["last_seen"] or now - m["last_seen"] > STALE_AFTER],
             "rejected": rejected,
+            "alerts": found,
         }
 
     async def rejected(self) -> list[str]:
@@ -254,6 +259,33 @@ class Service:
         })
         self._rejected = (now, bad)
         return bad
+
+    async def alerts(self) -> dict:
+        """Auffälligkeiten (alerts.py), erst ab MIN_DAYS Tagen Messdaten."""
+        now = self.now()
+        if self._alerts and now - self._alerts[0] < CHECK_CACHE_SECONDS:
+            return self._alerts[1]
+        first = await self.first_data()
+        days = (now - first) / 86400 if first is not None else 0
+        if days < alerts.MIN_DAYS:
+            result = {"active": False, "days_left": max(1, round(alerts.MIN_DAYS - days + 0.49)), "items": []}
+        else:
+            today = local(now).date()
+            start = ts_of(today - timedelta(days=alerts.WINDOW_DAYS))
+            c = await self.counters(start, now)
+            hours = []
+            for t in range(start, now // 3600 * 3600, 3600):
+                vals = {}
+                for k in SERIES:
+                    v, est = c[k].delta(t, t + 3600)
+                    vals[k] = None if est else v
+                lt = local(t)
+                hours.append(alerts.Hour(t, lt.date(), lt.hour, vals[("z1", "bezug_kwh")], vals[("z1", "einspeisung_kwh")],
+                                         vals[("z2", "bezug_kwh")], vals[("z2", "einspeisung_kwh")]))
+            last_night = today if local(now).hour >= 4 else today - timedelta(days=1)
+            result = {"active": True, "items": alerts.find(hours, today, last_night, self.s.editable.tarife.strompreis_ct)}
+        self._alerts = (now, result)
+        return result
 
     async def akku(self) -> dict:
         now = self.now()

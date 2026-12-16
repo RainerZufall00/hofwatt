@@ -176,6 +176,7 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
         const since = l.meters.filter(m => l.stale.includes(m.zaehler) && m.last_seen).map(m => m.last_seen);
         showBanner('live', `${names} ${l.stale.length > 1 ? 'senden' : 'sendet'} gerade keine Daten${since.length ? ` (zuletzt ${HW.timeStr(Math.min(...since))} Uhr)` : ''}. Lesekopf und WLAN prüfen.`);
       } else hideBanner('live');
+      renderAlerts(l.alerts);
       if (l.rejected && l.rejected.length) {
         const names = l.rejected.map(z => (z === 'z1' ? 'Zähler 1' : 'Zähler 2')).join(' und ');
         showBanner('rejected', `Die neuen Werte von ${names} passen nicht zum bisherigen Zählerstand und werden nicht mitgezählt. Wurde der Zähler getauscht? Dann den Tausch unter „Einstellungen“ eintragen (Anleitung: ZAEHLERWECHSEL.md).`);
@@ -192,6 +193,26 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
     a.textContent = age < 120 ? `Zuletzt aktualisiert vor ${age} s` : age < 7200 ? `Zuletzt aktualisiert vor ${Math.round(age / 60)} min` : `Letzte Daten: ${HW.dateStr(l.updated_at)}, ${HW.timeStr(l.updated_at)} Uhr`;
     a.classList.toggle('old', age > 300);
   }
+
+  // ---------- Auffälligkeiten (Wechselrichter, Grundlast) – ausblendbar, bis sich etwas ändert ----------
+  const HIDDEN = 'hofwatt-hidden-alerts';
+  const hidden = () => { try { return JSON.parse(localStorage.getItem(HIDDEN)) || []; } catch { return []; } };
+  const alertKey = a => `${a.id}:${a.since}`;
+  let lastAlerts = null;
+  function renderAlerts(res) {
+    lastAlerts = res;
+    const items = res && res.active ? res.items.filter(a => !hidden().includes(alertKey(a))) : [];
+    $('alerts').hidden = !items.length;
+    $('alerts').innerHTML = items.map(a => `<div class="alert"><div><b>${a.title}</b><p>${a.text}</p></div>` +
+      `<button class="alert-hide" data-hide="${alertKey(a)}" aria-label="Hinweis ausblenden">Ausblenden</button></div>`).join('');
+  }
+  $('alerts').addEventListener('click', e => {
+    const b = e.target.closest('[data-hide]');
+    if (!b) return;
+    const keep = lastAlerts && lastAlerts.items ? lastAlerts.items.map(alertKey) : [];
+    localStorage.setItem(HIDDEN, JSON.stringify([...hidden().filter(k => keep.includes(k)), b.dataset.hide]));
+    renderAlerts(lastAlerts);
+  });
 
   // ---------- Hinweise ----------
   const banners = {};

@@ -75,10 +75,11 @@ async def akku(request: Request):
 
 # ---------- Einstellungen: ansehen für alle, ändern nur mit PIN ----------
 
-def settings_payload(svc: Service) -> dict:
+async def settings_payload(svc: Service) -> dict:
     s = svc.s
     path = s.settings_path
     return {
+        "ueberwachung": await svc.alerts(),
         "editable": s.editable.model_dump(mode="json"),
         "fixed": {
             "faktor": s.factors,
@@ -108,7 +109,7 @@ async def require_pin(request: Request) -> None:
 
 @app.get("/api/settings")
 async def get_settings(request: Request):
-    return settings_payload(service(request))
+    return await settings_payload(service(request))
 
 
 @app.post("/api/settings/pin", status_code=204)
@@ -129,7 +130,7 @@ async def put_settings(request: Request, body: dict = Body(...)):
         settings = with_editable(svc.s, editable)
         store.save(settings.settings_path, editable)
         svc.apply(settings)
-    return settings_payload(svc)
+    return await settings_payload(svc)
 
 
 @app.get("/healthz")
