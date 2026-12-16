@@ -18,6 +18,7 @@ from .vm import VM
 SERIES = (("z1", "bezug_kwh"), ("z1", "einspeisung_kwh"), ("z2", "bezug_kwh"), ("z2", "einspeisung_kwh"))
 COUNTERS = '{__name__=~"strom_(bezug|einspeisung)_kwh_roh"}'
 MARGIN = 48 * 3600  # so weit vor und nach dem Zeitraum wird gelesen, damit Lücken an den Grenzen interpoliert werden können
+ANCHOR_LOOKBACK = 400 * 86400  # längere Lücke: so weit wird nach dem letzten Wert davor gesucht
 STALE_AFTER = 300
 PREV_WORD = {"day": "gestern", "week": "Vorwoche", "month": "Vormonat", "year": "Vorjahr"}
 PREV_NOUN = {"day": "Vortag", "week": "Vorwoche", "month": "Vormonat", "year": "Vorjahr"}
@@ -80,11 +81,33 @@ class Service:
             for metric, v in await self.vm.instant(f"last_over_time({COUNTERS}[15m]) keep_metric_names", end):
                 if _key(metric) in raw:
                     raw[_key(metric)][end] = v
+        await self._anchors(raw, times, start, end, grid_start, grid_end)
         out = {}
         for k in SERIES:
             cal = self.s.calibrations[k]
             out[k] = clean(times, {t: cal.real(t, v) for t, v in raw[k].items() if v > 0}, self.s.max_kw)
         return out
+
+    async def _anchors(self, raw: dict, times: list[int], start: int, end: int, grid_start: int, grid_end: int) -> None:
+        """Reicht eine Lücke über den Leserand hinaus (Lesekopf länger als MARGIN ohne Verbindung), den letzten Wert davor
+        bzw. den ersten danach dazuholen. So wird auch ein Tag mitten in einer langen Lücke geschätzt – mit derselben
+        Summe wie in Woche, Monat und Jahr. Zählerstände steigen nur, deshalb ist der erste Wert danach das Minimum."""
+
+        async def add(queries: tuple[str, str], ts: int) -> None:
+            stamps, values = [{_key(m): v for m, v in await self.vm.instant(q, ts) if _key(m) in raw} for q in queries]
+            for k, t in stamps.items():
+                if k in values and values[k] > 0:
+                    raw[k][int(t)] = values[k]
+                    if int(t) not in times:
+                        bisect.insort(times, int(t))
+
+        if any(not any(t <= start and v > 0 for t, v in raw[k].items()) for k in SERIES):
+            w = f"[{ANCHOR_LOOKBACK}s]"
+            await add((f"tlast_over_time({COUNTERS}{w}) keep_metric_names", f"last_over_time({COUNTERS}{w}) keep_metric_names"), grid_start - 1)
+        now = self.now()
+        if grid_end < now - 60 and any(not any(t >= end and v > 0 for t, v in raw[k].items()) for k in SERIES):
+            w = f"[{now - grid_end}s]"
+            await add((f"tfirst_over_time({COUNTERS}{w}) keep_metric_names", f"min_over_time({COUNTERS}{w}) keep_metric_names"), now)
 
     @staticmethod
     def totals(c: dict[tuple, Counter], t0: int, t1: int) -> dict:

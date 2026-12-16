@@ -1,6 +1,7 @@
 import asyncio
 import bisect
 import json
+import re
 from datetime import date, datetime
 
 import pytest
@@ -123,15 +124,21 @@ class FakeVM:
         return out
 
     async def instant(self, query, ts=None):
-        if "tfirst_over_time" in query:
+        if query.startswith("min(tfirst_over_time"):
             return [({}, min(rows[0][0] for rows in self.samples.values()))]
         if "leistung" in query:
             return [({"__name__": "strom_leistung_w_roh", "zaehler": z}, -100.0) for z in ("z1", "z2")]
+        m = re.search(r"\[(\d+)([smd])\]", query)
+        window = int(m.group(1)) * {"s": 1, "m": 60, "d": 86400}[m.group(2)]
         out = []
         for (z, name), rows in self.samples.items():
-            row = self._last_row(rows, ts - 900, ts)
+            if query.startswith(("tfirst", "min_over")):  # erster Wert im Fenster
+                i = bisect.bisect_right(rows, (ts - window, float("inf")))
+                row = rows[i] if i < len(rows) and rows[i][0] <= ts else None
+            else:
+                row = self._last_row(rows, ts - window, ts)
             if row:
-                out.append(({"__name__": f"strom_{name}_roh", "zaehler": z}, row[0] if "tlast" in query else row[1]))
+                out.append(({"__name__": f"strom_{name}_roh", "zaehler": z}, row[0] if query.startswith("t") else row[1]))
         return out
 
 
@@ -217,6 +224,19 @@ def test_overview_reader_offline_keeps_totals():
     res = asyncio.run(svc.overview("day", date(2026, 10, 13)))
     assert abs(res["totals"]["voll"] - 90) < 0.5
     assert res["buckets"][10]["nodata"]
+
+
+def test_long_gap_days_are_estimated_like_in_month_view():
+    # Lesekopf 7 Tage ohne Verbindung: Jeder Tag der Lücke wird geschätzt (240 kWh), wie in der Monatsansicht
+    gap = (ts_of(date(2026, 10, 5)), ts_of(date(2026, 10, 12)))
+    samples = make_samples(ts_of(date(2026, 10, 1)), ts_of(date(2026, 10, 20)), gap=gap)
+    svc = service_at(samples, datetime(2026, 10, 20, 12, tzinfo=TZ))
+    for d in (5, 8, 11):
+        res = asyncio.run(svc.overview("day", date(2026, 10, d)))
+        assert abs(res["totals"]["voll"] - 240) < 0.5 and abs(res["totals"]["bezug"] - 48) < 0.5
+        assert all(b["estimated"] for b in res["buckets"])
+    week = asyncio.run(svc.overview("week", date(2026, 10, 7)))
+    assert abs(week["totals"]["voll"] - 7 * 240) < 1
 
 
 def test_overview_dst_day_totals():
