@@ -16,6 +16,7 @@ Hichi-Lesekopf Z2 ─┘                                                  └─
 | `telegraf/`, `mosquitto/` | Konfiguration der Datenkette |
 | `tasmota/` | Scripts und Anleitung für die Leseköpfe |
 | `ZAEHLERWECHSEL.md` | Anleitung: Faktor ändern, Zähler- oder Wandlertausch |
+| `TEST-CHECKLISTE.md` | Was bei der ersten Inbetriebnahme zu prüfen ist |
 | `backup/` | Backup-Dienst |
 | `simulator/` | Testdaten für die Entwicklung |
 | `docs/mockups/` | Designentwürfe aus der Konzeptphase (Archiv, wird nicht mehr gepflegt) |
@@ -24,7 +25,7 @@ Hichi-Lesekopf Z2 ─┘                                                  └─
 
 ## Einrichtung auf der Synology
 
-Einmalig, dauert etwa 45 Minuten. Danach läuft alles Weitere über `./deploy.sh`.
+Einmalig, dauert etwa 45 Minuten. Danach läuft alles Weitere über `./deploy.sh`. Was man dabei und in den ersten Wochen prüfen sollte, steht zum Abhaken in [TEST-CHECKLISTE.md](TEST-CHECKLISTE.md).
 
 ### Was installiert wird
 
@@ -50,8 +51,9 @@ Programm und Daten liegen getrennt:
 1. **DSM 7.2 oder neuer.**
 2. **Paket-Zentrum:** **Container Manager** installieren (bringt Docker und Docker Compose mit) und **Git Server** (liefert den Befehl `git`).
 3. **Systemsteuerung → Terminal & SNMP:** **SSH-Dienst aktivieren**. Anmelden muss sich ein Benutzer der Gruppe `administrators`, denn Docker braucht `sudo`.
-4. **Feste IP für die NAS:** im Router (z. B. Fritzbox → Heimnetz → Netzwerk → Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“). Die Leseköpfe senden an diese Adresse.
-5. **File Station:** Im freigegebenen Ordner `docker` zwei Ordner anlegen: `hofwatt` und `hofwatt-data`. (Fehlt der Ordner `docker`, legt ihn der Container Manager beim ersten Start an, oder unter Systemsteuerung → Freigegebener Ordner selbst anlegen.)
+4. **Systemsteuerung → Benutzer und Gruppe → Erweitert:** **Benutzer-Home-Dienst aktivieren**. Sonst hat der Benutzer kein Home-Verzeichnis, und der Schlüssel für GitHub (Schritt 3) lässt sich nicht anlegen.
+5. **Feste IP für die NAS:** im Router (z. B. Fritzbox → Heimnetz → Netzwerk → Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“). Die Leseköpfe senden an diese Adresse.
+6. **File Station:** Im freigegebenen Ordner `docker` zwei Ordner anlegen: `hofwatt` und `hofwatt-data`. (Fehlt der Ordner `docker`, legt ihn der Container Manager beim ersten Start an, oder unter Systemsteuerung → Freigegebener Ordner selbst anlegen.)
 
 ### 2. Per SSH anmelden
 
@@ -76,7 +78,7 @@ Beides muss eine Versionsnummer ausgeben. (Bei älteren Versionen heißt der Bef
 Das Repo ist privat. Die NAS bekommt einen eigenen Schlüssel, der nur lesen darf:
 
 ```bash
-ssh-keygen -t ed25519 -f ~/.ssh/hofwatt_deploy -N "" -C "hofwatt-nas"
+mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -t ed25519 -f ~/.ssh/hofwatt_deploy -N "" -C "hofwatt-nas"
 ```
 
 ```bash
@@ -247,6 +249,7 @@ Siehe [App aufs Handy und Tablet](#app-aufs-handy-und-tablet).
   Dort müssen `hofwatt-<Datum>.native.gz` (und, sobald etwas gespeichert wurde, `hofwatt-<Datum>.einstellungen.json`) liegen.
 - **Hyper Backup** einrichten: den Ordner `docker/hofwatt-data/backup` auf ein externes Ziel sichern (siehe [Backup](#backup)).
 - Nach ein bis zwei Tagen **Wandlerfaktor plausibel?** (siehe tasmota/README.md, Punkt „Prüfen“).
+- Alles Weitere für die Testphase (Gegenprobe von Hand, Ausfall testen, nach 4 Wochen, nach 12 Monaten): [TEST-CHECKLISTE.md](TEST-CHECKLISTE.md).
 
 ### Nützliche Befehle
 
@@ -399,6 +402,7 @@ Grafana (z. B. als eigener Container) → **Verbindungen → Datenquelle hinzuf�
 | `HOFWATT_LEISTUNG_INVERTIERT` | Zähler mit umgekehrtem Vorzeichen bei der Leistung, z. B. `z2` (gilt für neu gespeicherte Werte und die App) |
 | `HOFWATT_EINSTELLUNGEN_PIN` | PIN zum Ändern der Einstellungen in der App; legt `deploy.sh` selbst an |
 | `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_MONTHLY` | Aufbewahrung der Voll-Backups |
+| `HOFWATT_TAG` | Version der Images von App und Backup; setzt `deploy.sh` selbst (`sha-<commit>`), nicht von Hand ändern |
 
 Nach einer Änderung: `./deploy.sh`. Preise, PV-Anlagen, Akku-Vorgaben und Zählertausch stehen nicht in der `.env`, sondern werden in der App unter „Einstellungen“ gepflegt (siehe oben).
 
@@ -446,6 +450,8 @@ In der `.env` `HOFWATT_DATA=./data` setzen, dann:
 ```bash
 docker compose --profile dev up -d --build
 ```
+
+(`--build` baut App und Backup lokal aus dem Code, statt die Images von GitHub zu laden.)
 
 App: http://localhost:8080 · Datenbank: http://localhost:8428/vmui
 
