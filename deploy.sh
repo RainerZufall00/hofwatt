@@ -1,7 +1,7 @@
 #!/bin/bash
 # Hofwatt auf der NAS installieren bzw. aktualisieren.
 #
-#   ./deploy.sh            neuesten Stand von GitHub (Branch main) holen, bauen, starten
+#   ./deploy.sh            neuesten Stand von GitHub (Branch main) holen, Images laden, starten
 #   ./deploy.sh <commit>   bestimmten Stand ausrollen (z. B. zum Zurückrollen: ./deploy.sh a1b2c3d)
 #
 # Läuft per SSH auf der Synology im Repo-Ordner (z. B. /volume1/docker/hofwatt).
@@ -51,11 +51,24 @@ echo "Stand: $(git log -1 --format='%h – %s (%cd)' --date=short)"
 say "Datenordner prüfen ($DATA)"
 mkdir -p "$DATA/victoriametrics" "$DATA/mosquitto" "$DATA/backup" "$DATA/app"
 
-say "Images bauen"
-$COMPOSE build --pull
+say "Images laden"
+# App und Backup baut GitHub bei jedem Push (Tag sha-<commit>). Gibt es sie für diesen Stand nicht – noch im Bau,
+# älterer Stand oder kein Zugriff auf ghcr.io –, baut die NAS sie selbst.
+TAG="sha-$(git rev-parse HEAD | cut -c1-7)"
+sed -i '/^HOFWATT_TAG=/d' .env
+echo "HOFWATT_TAG=$TAG" >> .env
+$COMPOSE pull --quiet mosquitto telegraf victoriametrics
+$COMPOSE pull --quiet app backup 2>/dev/null || true
+if $SUDO docker image inspect "ghcr.io/rainerzufall00/hofwatt-app:$TAG" "ghcr.io/rainerzufall00/hofwatt-backup:$TAG" >/dev/null 2>&1; then
+  echo "Fertige Images geladen ($TAG)."
+else
+  echo "Fertige Images für $TAG nicht verfügbar – baue auf der NAS (dauert einige Minuten)."
+  echo "  (Zugriff auf ghcr.io einrichten: README → Einrichtung, Schritt 7a. Direkt nach einem Push: GitHub baut noch.)"
+  $COMPOSE build --pull app backup
+fi
 
 say "Dienste starten"
-$COMPOSE up -d --remove-orphans
+$COMPOSE up -d --remove-orphans --no-build
 
 say "Warten, bis alles läuft"
 ok=""
@@ -68,6 +81,7 @@ $COMPOSE ps
 
 say "Alte Images aufräumen"
 $SUDO docker image prune -f >/dev/null
+$SUDO docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^ghcr.io/rainerzufall00/hofwatt-(app|backup):' | grep -v ":$TAG\$" | xargs -r $SUDO docker rmi >/dev/null 2>&1 || true
 
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 printf '\n\033[32m✓ Hofwatt läuft: http://%s:%s\033[0m\n' "${IP:-<NAS-IP>}" "$APP_PORT"
