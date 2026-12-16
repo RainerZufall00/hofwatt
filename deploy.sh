@@ -1,7 +1,7 @@
 #!/bin/bash
 # Hofwatt auf der NAS installieren bzw. aktualisieren.
 #
-#   ./deploy.sh            neuesten Stand von GitHub (Branch main) holen, bauen, starten
+#   ./deploy.sh            neuesten Stand von GitHub (Branch main) holen, Images laden, starten
 #   ./deploy.sh <commit>   bestimmten Stand ausrollen (z. B. zum Zurückrollen: ./deploy.sh a1b2c3d)
 #
 # Läuft per SSH auf der Synology im Repo-Ordner (z. B. /volume1/docker/hofwatt).
@@ -63,7 +63,7 @@ if $SUDO docker image inspect "ghcr.io/rainerzufall00/hofwatt-app:$TAG" "ghcr.io
   echo "Fertige Images geladen ($TAG)."
 else
   echo "Fertige Images für $TAG nicht verfügbar – baue auf der NAS (dauert einige Minuten)."
-  echo "  (Zugriff auf ghcr.io einrichten: README → Einrichtung, Schritt 7. Direkt nach einem Push: GitHub baut noch.)"
+  echo "  (Zugriff auf ghcr.io einrichten: README → Einrichtung, Schritt 7a. Direkt nach einem Push: GitHub baut noch.)"
   $COMPOSE build --pull app backup
 fi
 
