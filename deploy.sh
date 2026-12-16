@@ -23,6 +23,16 @@ if [ -z "$(env_get VM_DELETE_KEY)" ]; then
   echo "VM_DELETE_KEY=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')" >> .env
   echo "Löschschlüssel für die Datenbank erzeugt (VM_DELETE_KEY in .env)."
 fi
+if [ -z "$(env_get HOFWATT_EINSTELLUNGEN_PIN)" ]; then
+  # PIN für die Seite „Einstellungen“ in der App (ansehen geht ohne, ändern nur mit PIN)
+  sed -i '/^HOFWATT_EINSTELLUNGEN_PIN=/d' .env
+  echo "HOFWATT_EINSTELLUNGEN_PIN=$(printf '%06d' $(( $(od -An -N4 -tu4 /dev/urandom | tr -d ' ') % 1000000 )))" >> .env
+  echo "PIN für die Einstellungen erzeugt: $(env_get HOFWATT_EINSTELLUNGEN_PIN) (HOFWATT_EINSTELLUNGEN_PIN in .env)"
+fi
+OLD=$(grep -oE '^HOFWATT_(ZAEHLERTAUSCH|STROMPREIS_CT|EINSPEISEVERGUETUNG_CT|AKKUPREIS_EUR_KWH|AKKU_[A-Z_]+)=' .env | tr -d '=' | tr '\n' ' ' || true)
+if [ -n "$OLD" ]; then
+  printf '\033[33m! Diese Einträge in der .env werden nicht mehr gelesen: %s\n  Die Werte gehören jetzt auf die Seite „Einstellungen“ in der App. Danach die Zeilen aus der .env löschen.\033[0m\n' "$OLD"
+fi
 
 # Docker auf der Synology braucht meist sudo; Compose heißt je nach Version „docker compose“ oder „docker-compose“
 SUDO=""; docker info >/dev/null 2>&1 || SUDO="sudo"
@@ -39,7 +49,7 @@ fi
 echo "Stand: $(git log -1 --format='%h – %s (%cd)' --date=short)"
 
 say "Datenordner prüfen ($DATA)"
-mkdir -p "$DATA/victoriametrics" "$DATA/mosquitto" "$DATA/backup"
+mkdir -p "$DATA/victoriametrics" "$DATA/mosquitto" "$DATA/backup" "$DATA/app"
 
 say "Images bauen"
 $COMPOSE build --pull
@@ -61,3 +71,4 @@ $SUDO docker image prune -f >/dev/null
 
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 printf '\n\033[32m✓ Hofwatt läuft: http://%s:%s\033[0m\n' "${IP:-<NAS-IP>}" "$APP_PORT"
+printf '  Einstellungen: http://%s:%s/#einstellungen (PIN: HOFWATT_EINSTELLUNGEN_PIN in der .env)\n' "${IP:-<NAS-IP>}" "$APP_PORT"

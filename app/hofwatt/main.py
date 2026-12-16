@@ -1,21 +1,27 @@
 """Hofwatt – lesende Web-Oberfläche über VictoriaMetrics."""
 
+import asyncio
+import hmac
+import time
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import load_settings
+from . import store
+from .config import load_settings, with_editable
 from .periods import UNITS, local
 from .service import Service
 from .vm import VM, VMError
 
 STATIC = Path(__file__).parent.parent / "static"
+PIN_MAX_FAILS = 10  # so viele falsche PINs …
+PIN_WINDOW = 600  # … innerhalb dieser Sekunden sperren das Speichern bis zum Ablauf
 
 
 @asynccontextmanager
@@ -23,6 +29,8 @@ async def lifespan(app: FastAPI):
     settings = load_settings()
     async with httpx.AsyncClient(timeout=30) as client:
         app.state.service = Service(VM(settings.vm_url, client), settings)
+        app.state.pin_fails = []
+        app.state.settings_lock = asyncio.Lock()
         yield
 
 
@@ -63,6 +71,65 @@ async def live(request: Request):
 @app.get("/api/akku")
 async def akku(request: Request):
     return await service(request).akku()
+
+
+# ---------- Einstellungen: ansehen für alle, ändern nur mit PIN ----------
+
+def settings_payload(svc: Service) -> dict:
+    s = svc.s
+    path = s.settings_path
+    return {
+        "editable": s.editable.model_dump(mode="json"),
+        "fixed": {
+            "faktor": s.factors,
+            "leistung_invertiert": sorted(s.inverted_power),
+            "max_kw": s.max_kw,
+            "datei": str(path),
+        },
+        "saved_at": int(path.stat().st_mtime) if path.exists() else None,
+        "pin_set": bool(s.pin),
+    }
+
+
+async def require_pin(request: Request) -> None:
+    svc, state = service(request), request.app.state
+    if not svc.s.pin:
+        raise HTTPException(403, "Ändern ist ausgeschaltet: In der .env auf der NAS fehlt HOFWATT_EINSTELLUNGEN_PIN.")
+    now = time.monotonic()
+    state.pin_fails = [t for t in state.pin_fails if now - t < PIN_WINDOW]
+    if len(state.pin_fails) >= PIN_MAX_FAILS:
+        raise HTTPException(429, "Zu viele falsche PINs. Bitte in 10 Minuten erneut versuchen.")
+    given = request.headers.get("x-hofwatt-pin", "").strip()
+    if not hmac.compare_digest(given.encode(), svc.s.pin.encode()):
+        state.pin_fails.append(now)
+        await asyncio.sleep(1)
+        raise HTTPException(403, "Die PIN stimmt nicht.")
+
+
+@app.get("/api/settings")
+async def get_settings(request: Request):
+    return settings_payload(service(request))
+
+
+@app.post("/api/settings/pin", status_code=204)
+async def check_pin(request: Request):
+    await require_pin(request)
+
+
+@app.put("/api/settings")
+async def put_settings(request: Request, body: dict = Body(...)):
+    await require_pin(request)
+    svc = service(request)
+    try:
+        editable = store.parse(body)
+        store.check_for_save(editable, svc.now())
+    except store.SettingsError as e:
+        return JSONResponse({"detail": "Bitte die markierten Angaben prüfen.", "errors": e.errors}, status_code=422)
+    async with request.app.state.settings_lock:
+        settings = with_editable(svc.s, editable)
+        store.save(settings.settings_path, editable)
+        svc.apply(settings)
+    return settings_payload(svc)
 
 
 @app.get("/healthz")

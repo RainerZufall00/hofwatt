@@ -1,7 +1,8 @@
 """Auswertungen für die Oberfläche – Mengen immer als Differenz bereinigter Zählerstände.
 
 Gelesen werden die Rohwerte (Display) der Zähler; Wandlerfaktor und Zähler-/Wandlertausch rechnet die App selbst ein
-(config.Calibration). So wirkt eine Korrektur des Faktors in der .env auch rückwirkend auf alle gespeicherten Daten.
+(config.Calibration). So wirkt eine Korrektur des Faktors in der .env – oder ein nachträglich eingetragener Tausch –
+auch rückwirkend auf alle gespeicherten Daten.
 """
 
 import asyncio
@@ -46,6 +47,12 @@ class Service:
         self._first_data: tuple[float, int] | None = None
         self._akku: tuple[float, dict] | None = None
         self._rejected: tuple[float, list[str]] | None = None
+
+    def apply(self, settings: Settings) -> None:
+        """Neue Einstellungen übernehmen (nach dem Speichern auf der Einstellungsseite)."""
+        self.s = settings
+        self._akku = None
+        self._rejected = None
 
     def now(self) -> int:
         return int(self.clock())
@@ -213,7 +220,7 @@ class Service:
 
     async def rejected(self) -> list[str]:
         """Zähler, deren aktuelle Messwerte nicht zum bisherigen Zählerstand passen und deshalb verworfen werden –
-        meist ein Zählertausch, der noch nicht in HOFWATT_ZAEHLERTAUSCH eingetragen ist."""
+        meist ein Zählertausch, der noch nicht in den Einstellungen eingetragen ist."""
         now = self.now()
         if self._rejected and now - self._rejected[0] < CHECK_CACHE_SECONDS:
             return self._rejected[1]
@@ -229,14 +236,22 @@ class Service:
         now = self.now()
         if self._akku and now - self._akku[0] < AKKU_CACHE_SECONDS:
             return self._akku[1]
+        e = self.s.editable
         defaults = {
-            "price_ct": self.s.price_ct,
-            "feedin_ct": self.s.feedin_ct,
-            "battery_eur_kwh": self.s.battery_eur_kwh,
-            "battery_fix_eur": self.s.battery_fix_eur,
-            "ageing_pct": self.s.ageing_pct,
-            "life_years": self.s.life_years,
-            "opex_pct": self.s.opex_pct,
+            "price_ct": e.tarife.strompreis_ct,
+            "feedin_ct": e.tarife.einspeiseverguetung_ct,
+            "after_eeg_ct": e.tarife.nach_eeg_ct,
+            "battery_eur_kwh": e.akku.preis_eur_kwh,
+            "battery_fix_eur": e.akku.fixkosten_eur,
+            "eff_pct": e.akku.wirkungsgrad_prozent,
+            "ageing_pct": e.akku.alterung_prozent,
+            "life_years": e.akku.lebensdauer_jahre,
+            "opex_pct": e.akku.laufende_kosten_prozent,
+            # nur die Anlagen hinter Zähler 1 – deren Überschuss würde der Akku speichern
+            "plants": [
+                {"name": a.name, "kwp": a.kwp, "ct": a.verguetung_ct, "end": a.ende.isoformat()}
+                for a in e.anlagen if a.zaehler == "z1"
+            ],
         }
         first = await self.first_data()
         if first is None:

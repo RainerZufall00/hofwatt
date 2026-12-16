@@ -5,6 +5,9 @@ from datetime import date, datetime
 
 import pytest
 
+from fastapi.testclient import TestClient
+
+from hofwatt import main, store
 from hofwatt.config import ConfigError, load_settings
 from hofwatt.periods import TZ, period, same_span_end, shift, ts_of
 from hofwatt.series import clean
@@ -148,8 +151,9 @@ def make_samples(start, end, kw_einsp=10.0, kw_bezug=2.0, gap=None, zero_at=None
 FACTOR_1 = {"HOFWATT_FAKTOR_Z1": "1", "HOFWATT_FAKTOR_Z2": "1"}  # Rohwert = echter Wert, damit die Zahlen lesbar bleiben
 
 
-def service_at(samples, now_dt, **env):
-    return Service(FakeVM(samples), load_settings({**FACTOR_1, **env}), clock=lambda: now_dt.timestamp())
+def service_at(samples, now_dt, changes=(), **env):
+    editable = store.parse({"zaehlertausch": list(changes)})
+    return Service(FakeVM(samples), load_settings({**FACTOR_1, **env}, editable), clock=lambda: now_dt.timestamp())
 
 
 def test_overview_day_with_gap_and_glitch():
@@ -199,7 +203,7 @@ def test_first_data_is_refreshed_after_restore():
     now = datetime(2026, 10, 13, 11, 42, tzinfo=TZ).timestamp()
     clock = [now]
     vm = FakeVM(make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 11)))
-    svc = Service(vm, load_settings(FACTOR_1), clock=lambda: clock[0])
+    svc = Service(vm, load_settings(FACTOR_1, store.Einstellungen()), clock=lambda: clock[0])
     assert asyncio.run(svc.first_data()) == ts_of(date(2026, 10, 10))
     vm.samples = make_samples(ts_of(date(2026, 10, 1)), ts_of(date(2026, 10, 13), 11))  # Restore mit älteren Daten
     clock[0] += 11 * 60
@@ -231,8 +235,8 @@ def test_akku_series():
     res = asyncio.run(svc.akku())
     assert res["available"] and not res["full"]
     assert abs(sum(res["ueber"]) - 10 * (res["days"] * 24)) < 1
-    assert res["defaults"] == {"price_ct": 28, "feedin_ct": 7.5, "battery_eur_kwh": 450, "battery_fix_eur": 4000,
-                               "ageing_pct": 2, "life_years": 15, "opex_pct": 0.5}
+    assert res["defaults"] == {"price_ct": 28, "feedin_ct": 7.5, "after_eeg_ct": 4, "battery_eur_kwh": 450, "battery_fix_eur": 4000,
+                               "eff_pct": 88, "ageing_pct": 2, "life_years": 15, "opex_pct": 0.5, "plants": []}
 
 
 # ---------- Wandlerfaktor, Zähler- und Wandlertausch ----------
@@ -265,7 +269,7 @@ def test_meter_swap_keeps_totals_continuous():
     swap_at = ts_of(date(2026, 10, 12), 10)
     samples, old = _swap_samples(swap_at)
     change = [{"zaehler": "z1", "ab": "2026-10-12 10:00", "alt": old, "neu": {"bezug_kwh": 0.5, "einspeisung_kwh": 0.5}}]
-    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ), HOFWATT_ZAEHLERTAUSCH=json.dumps(change))
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ), changes=change)
     day = asyncio.run(svc.overview("day", date(2026, 10, 12)))
     assert abs(day["totals"]["ueber"] - 240) < 6  # nur die halbe Stunde ohne Zähler fehlt (wird geschätzt)
     assert abs(day["totals"]["bezug"] - 48) < 2
@@ -289,20 +293,26 @@ def test_transformer_change_switches_factor_from_date():
     samples[("z2", "einspeisung_kwh")] = [(t, v if t <= swap_at else at_swap + (v - at_swap) / 2) for t, v in rows]
     stand = {"bezug_kwh": 10.0, "einspeisung_kwh": at_swap}
     change = [{"zaehler": "z2", "ab": "2026-10-12T00:00:00+02:00", "faktor_alt": 1, "alt": stand}]
-    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ), HOFWATT_ZAEHLERTAUSCH=json.dumps(change), HOFWATT_FAKTOR_Z2="2")
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ), changes=change, HOFWATT_FAKTOR_Z2="2")
     for d in (date(2026, 10, 11), date(2026, 10, 12)):  # vor und nach dem Tausch je 240 kWh
         assert abs(asyncio.run(svc.overview("day", d))["totals"]["voll"] - 240) < 0.5
     assert asyncio.run(svc.live())["meters"][1]["faktor"] == 2
 
 
-@pytest.mark.parametrize("entry, message", [
-    ({"zaehler": "z3", "ab": "2028-05-02", "faktor_alt": 2, "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}}, "z1 oder z2"),
-    ({"zaehler": "z1", "ab": "2028-05-02", "faktor_alt": 2}, "alt"),
-    ({"zaehler": "z1", "ab": "2028-05-02", "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}}, "weder"),
+@pytest.mark.parametrize("entry, loc, message", [
+    ({"zaehler": "z3", "ab": "2028-05-02T10:00", "faktor_alt": 2, "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}},
+     "zaehlertausch.0.zaehler", "muss z1 oder z2 sein"),
+    ({"zaehler": "z1", "ab": "2028-05-02T10:00", "faktor_alt": 2}, "zaehlertausch.0.alt", "fehlt"),
+    ({"zaehler": "z1", "ab": "2028-05-02T10:00", "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}}, "zaehlertausch.0",
+     "Stände des neuen Zählers"),
+    ({"zaehler": "z1", "ab": "kaputt", "faktor_alt": 2, "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}},
+     "zaehlertausch.0.ab", "kein gültiges Datum"),
 ])
-def test_meter_change_config_errors_are_readable(entry, message):
-    with pytest.raises(ConfigError, match=message):
-        load_settings({"HOFWATT_ZAEHLERTAUSCH": json.dumps([entry])})
+def test_meter_change_errors_are_readable(entry, loc, message):
+    with pytest.raises(store.SettingsError) as e:
+        store.parse({"zaehlertausch": [entry]})
+    assert e.value.errors[0]["loc"] == loc and message in e.value.errors[0]["text"]
+    assert e.value.errors[0]["feld"].startswith("Zählertausch 1")
 
 
 def test_calibration_with_two_changes():
@@ -311,8 +321,113 @@ def test_calibration_with_two_changes():
         {"zaehler": "z1", "ab": "2027-01-01", "faktor_alt": 50, "alt": {"bezug_kwh": 100, "einspeisung_kwh": 200}},
         {"zaehler": "z1", "ab": "2028-01-01", "alt": {"bezug_kwh": 150, "einspeisung_kwh": 260}, "neu": {"bezug_kwh": 0, "einspeisung_kwh": 0}},
     ]
-    cal = load_settings({"HOFWATT_FAKTOR_Z1": "40", "HOFWATT_ZAEHLERTAUSCH": json.dumps(change)}).calibrations[("z1", "bezug_kwh")]
+    cal = load_settings({"HOFWATT_FAKTOR_Z1": "40"}, store.parse({"zaehlertausch": change})).calibrations[("z1", "bezug_kwh")]
     t1, t2 = ts_of(date(2027, 1, 1)), ts_of(date(2028, 1, 1))
     assert cal.real(t1 - 1, 100) == 5000 == cal.real(t1, 100)  # nahtlos beim Wandlertausch
     assert cal.real(t2 - 1, 150) == 5000 + 50 * 40 == cal.real(t2, 0)  # nahtlos beim Zählertausch
     assert cal.factor_at(t1 - 1) == 50 and cal.factor_at(t2) == 40
+
+
+# ---------- Einstellungen (Datei, PV-Anlagen, Seite mit PIN) ----------
+
+PLANTS = [
+    {"name": "Stall Süd", "kwp": 30, "verguetung_ct": 12.5, "inbetriebnahme": "2010-05-01"},
+    {"name": "Halle", "kwp": 30, "verguetung_ct": 8.1, "inbetriebnahme": "2014-03-01", "eeg_ende": "2035-06-30"},
+    {"name": "Scheune (Volleinspeisung)", "zaehler": "z2", "kwp": 40, "verguetung_ct": 6.2, "inbetriebnahme": "2022-08-01"},
+]
+
+
+def test_akku_defaults_with_plants_behind_meter_1():
+    samples = make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 11))
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 0, tzinfo=TZ))
+    svc.apply(load_settings(FACTOR_1, store.parse({"anlagen": PLANTS, "tarife": {"nach_eeg_ct": 3.5}})))
+    d = asyncio.run(svc.akku())["defaults"]
+    assert d["after_eeg_ct"] == 3.5
+    # Ende = 31.12. des 20. Jahres nach der Inbetriebnahme, außer es ist eingetragen; Volleinspeisung zählt nicht
+    assert d["plants"] == [{"name": "Stall Süd", "kwp": 30, "ct": 12.5, "end": "2030-12-31"},
+                           {"name": "Halle", "kwp": 30, "ct": 8.1, "end": "2035-06-30"}]
+
+
+def test_settings_file_roundtrip_and_broken_file(tmp_path):
+    path = tmp_path / "einstellungen.json"
+    env = {**FACTOR_1, "HOFWATT_EINSTELLUNGEN": str(path)}
+    assert load_settings(env).editable == store.Einstellungen()  # keine Datei: Vorgaben
+    e = store.parse({"anlagen": PLANTS, "akku": {"preis_eur_kwh": 500}})
+    store.save(path, e)
+    store.save(path, e)
+    assert load_settings(env).editable == e and path.with_suffix(".bak").exists()
+    path.write_text('{"akku": {"preis_eur_kwh": -1}}')
+    with pytest.raises(ConfigError, match="Akku › Preis je kWh: darf nicht kleiner als 0 sein"):
+        load_settings(env)
+
+
+@pytest.fixture
+def api(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOFWATT_EINSTELLUNGEN", str(tmp_path / "einstellungen.json"))
+    monkeypatch.setenv("HOFWATT_EINSTELLUNGEN_PIN", "123456")
+    monkeypatch.setenv("HOFWATT_FAKTOR_Z1", "1")
+
+    async def no_wait(_):
+        return None
+
+    monkeypatch.setattr(main.asyncio, "sleep", no_wait)
+    samples = make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 12))
+    with TestClient(main.app) as client:
+        svc = main.app.state.service
+        svc.vm = FakeVM(samples)
+        svc.clock = lambda: datetime(2026, 10, 13, 11, 42, tzinfo=TZ).timestamp()
+        yield client, tmp_path / "einstellungen.json"
+
+
+def test_settings_api_needs_pin(api):
+    client, path = api
+    got = client.get("/api/settings").json()
+    assert got["pin_set"] and got["editable"]["tarife"]["strompreis_ct"] == 28 and got["fixed"]["faktor"]["z1"] == 1
+    body = {**got["editable"], "anlagen": PLANTS}
+    assert client.put("/api/settings", json=body).status_code == 403
+    assert client.put("/api/settings", json=body, headers={"X-Hofwatt-Pin": "000000"}).status_code == 403
+    assert client.post("/api/settings/pin", headers={"X-Hofwatt-Pin": "123456"}).status_code == 204
+    assert not path.exists()
+    r = client.put("/api/settings", json=body, headers={"X-Hofwatt-Pin": "123456"})
+    assert r.status_code == 200 and r.json()["editable"]["anlagen"][0]["name"] == "Stall Süd"
+    assert json.loads(path.read_text())["anlagen"][1]["eeg_ende"] == "2035-06-30"
+    assert len(client.get("/api/akku").json()["defaults"]["plants"]) == 2  # sofort wirksam, ohne Neustart
+
+
+def test_settings_api_reports_errors_in_german(api):
+    client, path = api
+    body = {"anlagen": [{**PLANTS[0], "kwp": "viel"}],
+            "zaehlertausch": [{"zaehler": "z1", "ab": "2027-05-02T10:00", "faktor_alt": 40, "alt": {"bezug_kwh": 1, "einspeisung_kwh": 1}}]}
+    r = client.put("/api/settings", json=body, headers={"X-Hofwatt-Pin": "123456"})
+    assert r.status_code == 422
+    assert r.json()["errors"] == [{"loc": "anlagen.0.kwp", "feld": "PV-Anlage 1 › Leistung", "text": "ist keine Zahl"}]
+    body["anlagen"][0]["kwp"] = 30
+    r = client.put("/api/settings", json=body, headers={"X-Hofwatt-Pin": "123456"})
+    assert r.json()["errors"][0]["text"] == "liegt in der Zukunft" and not path.exists()
+
+
+def test_meter_swap_entered_in_settings_applies_immediately(api):
+    client, _ = api
+    swap_at = ts_of(date(2026, 10, 12), 10)
+    samples, old = _swap_samples(swap_at)
+    main.app.state.service.vm = FakeVM(samples)
+    assert client.get("/api/live").json()["rejected"] == ["z1"]
+    body = {"zaehlertausch": [{"zaehler": "z1", "ab": "2026-10-12T10:00", "alt": old, "neu": {"bezug_kwh": 0.5, "einspeisung_kwh": 0.5}}]}
+    assert client.put("/api/settings", json=body, headers={"X-Hofwatt-Pin": "123456"}).status_code == 200
+    assert client.get("/api/live").json()["rejected"] == []
+    assert abs(client.get("/api/overview?unit=day&date=2026-10-12").json()["totals"]["ueber"] - 240) < 6
+
+
+def test_settings_api_locks_after_too_many_wrong_pins(api):
+    client, _ = api
+    for _ in range(main.PIN_MAX_FAILS):
+        assert client.post("/api/settings/pin", headers={"X-Hofwatt-Pin": "1"}).status_code == 403
+    assert client.post("/api/settings/pin", headers={"X-Hofwatt-Pin": "123456"}).status_code == 429
+
+
+def test_settings_api_without_pin_is_read_only(api, monkeypatch):
+    client, _ = api
+    main.app.state.service.s = load_settings({"HOFWATT_FAKTOR_Z1": "1"}, store.Einstellungen())
+    assert client.get("/api/settings").json()["pin_set"] is False
+    r = client.put("/api/settings", json={}, headers={"X-Hofwatt-Pin": ""})
+    assert r.status_code == 403 and "HOFWATT_EINSTELLUNGEN_PIN" in r.json()["detail"]

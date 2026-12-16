@@ -1,6 +1,6 @@
 // Service Worker: App-Hülle für schnellen Start und Offline-Anzeige. Messdaten (/api) laufen immer übers Netz.
-const CACHE = 'hofwatt-v1';
-const SHELL = ['/', '/style.css', '/app.js', '/akku.js', '/manifest.json', '/icons/icon-192.png', '/icons/apple-touch-icon.png', '/icons/favicon-32.png'];
+const CACHE = 'hofwatt-v2';
+const SHELL = ['/', '/style.css', '/app.js', '/akku.js', '/settings.js', '/manifest.json', '/icons/icon-192.png', '/icons/apple-touch-icon.png', '/icons/favicon-32.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

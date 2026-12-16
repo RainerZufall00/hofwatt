@@ -70,7 +70,7 @@ Offen gehalten für später: `strom_erzeugung_kwh{anlage="…"}` (falls die PV-E
 - Intervallgrenzen in **Europe/Berlin** (Mitternacht lokal, korrekt über Sommer-/Winterzeit). Backend holt stündliche Stützwerte und rechnet die Grenzen selbst.
 - **Rückgänge** im Zählerstand werden ignoriert (Delta = 0, weiter vom bisherigen Maximum).
 - **Wandlerfaktor**: `HOFWATT_FAKTOR_Zx` ist der aktuelle Faktor; eine Korrektur gilt für alle Daten.
-- **Zähler- und Wandlertausch** werden explizit konfiguriert (`HOFWATT_ZAEHLERTAUSCH`: Zeitpunkt, Ausbau-/Einbaustände, ggf. alter Faktor), keine Heuristik. Die App setzt den echten Zählerstand nahtlos fort. Passen neue Werte nicht zum bisherigen Stand (Tausch nicht eingetragen), zeigt die App einen Hinweis.
+- **Zähler- und Wandlertausch** werden explizit eingetragen (Seite „Einstellungen“: Zeitpunkt, Ausbau-/Einbaustände, ggf. alter Faktor), keine Heuristik. Die App setzt den echten Zählerstand nahtlos fort. Passen neue Werte nicht zum bisherigen Stand (Tausch nicht eingetragen), zeigt die App einen Hinweis.
 - **Datenlücken** an Grenzen: linear interpolieren, betroffene Balken markieren („enthält Schätzung“).
 - Beginnt die Messung mitten im Zeitraum (oder ist der Lesekopf gerade offline), zählt der vorhandene Teil. Der %-Vergleich erscheint nur, wenn der Vorzeitraum vollständig gemessen ist.
 - **Netzbezug gesamt** = Bezug Z1 + Bezug Z2 (Z2 = Standby der Wechselrichter), aufgeschlüsselt anzeigen.
@@ -108,7 +108,8 @@ Design: **Entwurf A „Klar“** (`docs/mockups/a-klar.html`).
 
 - Simulation auf echten Daten: Akku lädt aus Z1-Überschuss, deckt Z1-Bezug.
 - Rechnung **im Browser** auf 5-Minuten-Raster (einmal laden, Regler reagieren sofort).
-- Regler: Kapazität (kWh nutzbar), Lade-/Entladeleistung (kW), Strompreis, Einspeisevergütung, Akkupreis (€/kWh); unter „Weitere Annahmen“: Fixkosten, Wirkungsgrad, Alterung, Lebensdauer, laufende Kosten. Vorgaben aus `.env`, nichts wird gespeichert.
+- Regler: Kapazität (kWh nutzbar), Lade-/Entladeleistung (kW), Strompreis, Einspeisevergütung, Akkupreis (€/kWh); unter „Weitere Annahmen“: Fixkosten, Wirkungsgrad, Alterung, Lebensdauer, laufende Kosten. Vorgaben aus den Einstellungen, Reglerstellungen werden nicht gespeichert.
+- Einspeisevergütung je PV-Anlage (Einstellungen): Der Überschuss an Zähler 1 wird nach kWp auf die Anlagen verteilt (§ 24 Abs. 3 EEG). Je Akku-Jahr gilt bis zum EEG-Ende einer Anlage (31.12. des 20. Jahres nach Inbetriebnahme, oder eingetragen) deren Vergütung, danach die „Vergütung nach EEG-Ende“ (Vorgabe 4 ct); im Jahr des Endes anteilig. Ohne eingetragene Anlagen ein fester Wert.
 - **Ehrliche Rechnung über die Lebensdauer** (Änderung 12/2026): Wirkungsgrad AC→AC (Vorgabe 88 %), Eigenverbrauch des Speichers (20 W + 1 W/kWh; aus dem Akku, sonst aus dem Netz), Alterung (2 % der Anfangskapazität pro Jahr), Lebensdauer 15 Jahre, laufende Kosten 0,5 % der Anschaffung pro Jahr (Versicherung + Rücklage für Reparaturen nach der Garantie; Wartung fällt kaum an), Anschaffung = 4.000 € fix + 450 €/kWh. Jedes Jahr verläuft wie das gemessene; Preise konstant, keine Zinsen.
 - Ergebnis: Ersparnis im 1. Jahr, Amortisation, Ergebnis nach Lebensdauer (Ersparnis − Anschaffung), Kosten je kWh aus dem Akku; Kurve „Ergebnis nach Lebensdauer je Größe“ mit bester Größe; eingestellte Größe markiert.
 - Lebensdauer-Werte erst ab 12 Monaten Daten, vorher ausgegraut mit Hinweis; dann nur die Ersparnis im gemessenen Zeitraum.
@@ -118,6 +119,7 @@ Design: **Entwurf A „Klar“** (`docs/mockups/a-klar.html`).
 - Repo: privates GitHub; NAS liest per **Deploy-Key**.
 - Pfade auf der NAS: Repo `/volume1/docker/hofwatt`, Daten `/volume1/docker/hofwatt-data`, `.env` nur auf der NAS.
 - `./deploy.sh [commit]`: `git pull --ff-only` (oder Checkout) → `docker compose build` → `up -d` → Health-Check → alte Images aufräumen. Nur CLI, kein Container-Manager-Projekt.
+- **Einstellungen** (Änderung 12/2026): Strompreise, PV-Anlagen (EEG-Ende), Akku-Vorgaben und Zählertausch in der App gepflegt (Seite „Einstellungen“, erreichbar über die Fußzeile). Ansehen ohne, Speichern nur mit PIN (`HOFWATT_EINSTELLUNGEN_PIN`, von `deploy.sh` erzeugt; nach 10 Fehlversuchen 10 Minuten gesperrt). Prüfung im Backend mit deutschen Fehlermeldungen, Ablage `hofwatt-data/app/einstellungen.json` (atomar geschrieben, vorige Fassung als `.bak`, nächtlich gesichert), wirksam ohne Neustart. Technik (Faktor, Vorzeichen, Ports, Passwörter) bleibt in der `.env`, weil Telegraf sie braucht.
 - Backup: `backup`-Container nachts – verlustfreier Voll-Export (14 täglich / 12 monatlich) + CSV pro Tag (dauerhaft). Hyper Backup sichert den Backup-Ordner (nicht den laufenden DB-Ordner). `restore.sh` spielt ein Backup zurück (lokal getestet: löschen → wiederherstellen → Summen identisch).
 
 ## Entwicklung

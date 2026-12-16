@@ -1,24 +1,28 @@
 // Hofwatt – „Lohnt sich ein Akku?“: Simulation im Browser auf den gemessenen 5-Minuten-Werten von Zähler 1,
-// hochgerechnet über die Lebensdauer mit Alterung, Eigenverbrauch des Speichers und laufenden Kosten.
+// hochgerechnet über die Lebensdauer mit Alterung, Eigenverbrauch des Speichers, laufenden Kosten und dem Ende der
+// EEG-Vergütung je PV-Anlage (Einstellungen).
 window.HWAkku = (() => {
-  let data = null, loadedAt = 0, mounted = false;
+  let data = null, loadedAt = 0, mounted = false, defaultsKey = '', plants = [];
   const cache = new Map();
-  const p = { cap: 30, power: 15, eff: 0.88, price: 28, feedin: 7.5, costPerKwh: 450, fixCost: 4000, ageing: 2, life: 15, opex: 0.5 };
+  const p = { cap: 30, power: 15, eff: 0.88, price: 28, feedin: 7.5, post: 4, costPerKwh: 450, fixCost: 4000, ageing: 2, life: 15, opex: 0.5 };
+  const hasPlants = () => plants.length > 0;
   const SLIDERS = [
     { k: 'cap', label: 'Akkugröße (nutzbar)', min: 5, max: 200, step: 5, fmt: v => `${HW.num(v)} kWh` },
     { k: 'power', label: 'Lade-/Entladeleistung', min: 5, max: 100, step: 5, fmt: v => `${HW.num(v)} kW` },
     { k: 'price', label: 'Strompreis (Bezug, netto)', min: 15, max: 45, step: 0.5, fmt: v => `${HW.num(v, 1)} ct/kWh` },
-    { k: 'feedin', label: 'Einspeisevergütung (Überschuss)', min: 0, max: 15, step: 0.1, fmt: v => `${HW.num(v, 1)} ct/kWh` },
+    { k: 'feedin', label: 'Einspeisevergütung (Überschuss)', min: 0, max: 15, step: 0.1, fmt: v => `${HW.num(v, 1)} ct/kWh`, when: () => !hasPlants() },
     { k: 'costPerKwh', label: 'Akkupreis je kWh (netto, inkl. Einbau)', min: 200, max: 1000, step: 25, fmt: v => `${HW.num(v)} €/kWh` },
   ];
   const MORE = [
+    { k: 'post', label: 'Vergütung nach Ende der EEG-Vergütung', min: 0, max: 10, step: 0.1, fmt: v => `${HW.num(v, 1)} ct/kWh`, when: hasPlants },
     { k: 'fixCost', label: 'Fixkosten (Elektroinstallation, Steuerung, Anmeldung)', min: 0, max: 20000, step: 500, fmt: v => HW.eur(v) },
-    { k: 'eff', label: 'Wirkungsgrad (Laden + Entladen)', min: 0.8, max: 0.95, step: 0.01, fmt: v => `${HW.num(v * 100)} %` },
+    { k: 'eff', label: 'Wirkungsgrad (Laden + Entladen)', min: 0.8, max: 0.95, step: 0.005, fmt: v => `${HW.num(v * 100, v * 200 % 2 ? 1 : 0)} %` },
     { k: 'ageing', label: 'Alterung (Kapazitätsverlust pro Jahr)', min: 0, max: 4, step: 0.5, fmt: v => `${HW.num(v, 1)} %` },
     { k: 'life', label: 'Lebensdauer', min: 8, max: 20, step: 1, fmt: v => `${HW.num(v)} Jahre` },
     { k: 'opex', label: 'Versicherung und Reparaturen nach der Garantie (von der Anschaffung)', min: 0, max: 3, step: 0.25, fmt: v => `${HW.num(v, 2)} %/Jahr` },
   ];
   const ALL = [...SLIDERS, ...MORE];
+  const shown = list => list.filter(s => !s.when || s.when());
   const CURVE = Array.from({ length: 20 }, (_, i) => (i + 1) * 10);
   // Eigenverbrauch des Speichers (Steuerung, Batteriemanagement, Klimatisierung) – Annahme, wächst mit der Größe
   const STANDBY_W_BASE = 20, STANDBY_W_PER_KWH = 1;
@@ -49,8 +53,24 @@ window.HWAkku = (() => {
     return r;
   }
 
-  // Ersparnis in € für eine Energiebilanz (gemessener Zeitraum), ohne laufende Kosten
-  const value = e => (e.discharged * p.price - e.charged * p.feedin - e.standbyGrid * p.price) / 100;
+  // Vergütung, die dem eingespeicherten Überschuss entgeht, im Zeitraum t0–t1 (Sekunden). Mehrere Anlagen hinter einem
+  // Zähler: Der Überschuss wird nach installierter Leistung aufgeteilt (§ 24 Abs. 3 EEG); nach dem Ende der
+  // EEG-Vergütung einer Anlage gilt für ihren Anteil die Vergütung danach.
+  const YEAR = 365.25 * 86400;
+  function feedinBetween(t0, t1) {
+    if (!hasPlants()) return p.feedin;
+    const kwp = plants.reduce((a, q) => a + q.kwp, 0);
+    return plants.reduce((a, q) => {
+      const f = Math.min(1, Math.max(0, (q.endTs - t0) / (t1 - t0)));
+      return a + q.kwp / kwp * (f * q.ct + (1 - f) * p.post);
+    }, 0);
+  }
+  const dataEnd = () => data.start + data.bezug.length * data.step;
+  const feedinNow = () => feedinBetween(dataEnd() - 1, dataEnd());
+  const feedinYear = k => feedinBetween(dataEnd() + (k - 1) * YEAR, dataEnd() + k * YEAR);  // k. Jahr ab Einbau (heute)
+
+  // Ersparnis in € für eine Energiebilanz, ohne laufende Kosten
+  const value = (e, feedin) => (e.discharged * p.price - e.charged * feedin - e.standbyGrid * p.price) / 100;
 
   // Ergebnis für eine Akkugröße. Mit 12 Monaten Daten zusätzlich über die Lebensdauer: Die Kapazität sinkt jedes Jahr
   // um `ageing` % der Anfangskapazität; jedes Jahr verläuft wie das gemessene. Drei Stützstellen (Beginn, Mitte, Ende)
@@ -59,18 +79,20 @@ window.HWAkku = (() => {
     const sb = standbyKw(cap);
     const e = simulate(cap, power, p.eff, sb);
     const invest = p.fixCost + cap * p.costPerKwh;
-    const res = { cap, ...e, eurPeriod: value(e), invest, cycles: cap ? e.discharged / cap : 0 };
+    const res = { cap, ...e, eurPeriod: value(e, feedinNow()), invest, cycles: cap ? e.discharged / cap : 0 };
     if (!data.full) return res;
     const N = p.life, scale = 365 / data.days, opex = invest * p.opex / 100;
     const capAt = y => cap * Math.max(0.05, 1 - p.ageing / 100 * y);
     const eMid = simulate(capAt(N / 2), power, p.eff, sb), eEnd = simulate(capAt(N), power, p.eff, sb);
     const quad = (a, b, c) => y => { const t = y / N; return a * (1 - t) * (1 - 2 * t) + 4 * b * t * (1 - t) + c * t * (2 * t - 1); };
-    const eur = quad(value(e), value(eMid), value(eEnd)), kwh = quad(e.discharged, eMid.discharged, eEnd.discharged);
+    // Energiemengen getrennt interpolieren – die Vergütung ändert sich von Jahr zu Jahr (Ende der EEG-Vergütung)
+    const at = k => Object.fromEntries(['charged', 'discharged', 'standbyGrid'].map(x => [x, quad(e[x], eMid[x], eEnd[x])(k)]));
     let cum = 0, payback = null, kwhTotal = 0;
     const years = [];
     for (let k = 1; k <= N; k++) {
-      const v = eur(k - 0.5) * scale - opex;
-      kwhTotal += kwh(k - 0.5) * scale;
+      const ek = at(k - 0.5);
+      const v = value(ek, feedinYear(k)) * scale - opex;
+      kwhTotal += ek.discharged * scale;
       if (payback == null && v > 0 && cum + v >= invest) payback = k - 1 + (invest - cum) / v;
       cum += v;
       years.push(v);
@@ -82,7 +104,7 @@ window.HWAkku = (() => {
   const slider = s => `
     <label class="ak-slider">
       <span class="ak-slider-top"><span>${s.label}</span><output data-o="${s.k}"></output></span>
-      <input type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${p[s.k]}" data-k="${s.k}">
+      <input type="range" min="${Math.min(s.min, p[s.k])}" max="${Math.max(s.max, p[s.k])}" step="${s.step}" value="${p[s.k]}" data-k="${s.k}">
     </label>`;
 
   function mount(root) {
@@ -105,10 +127,11 @@ window.HWAkku = (() => {
         <p class="ak-cmp-legend"><span class="ak-key ak-key-without"></span> ohne Akku &nbsp; <span class="ak-key"></span> mit Akku · <span data-r="cmpnote"></span></p>
       </div>
       <div class="ak-controls">
-        ${SLIDERS.map(slider).join('')}
+        ${shown(SLIDERS).map(slider).join('')}
+        ${hasPlants() ? '<div class="ak-slider ak-info" data-r="feedininfo"></div>' : ''}
         <details class="ak-more">
           <summary>Weitere Annahmen</summary>
-          <div class="ak-controls ak-more-grid">${MORE.map(slider).join('')}</div>
+          <div class="ak-controls ak-more-grid">${shown(MORE).map(slider).join('')}</div>
           <p class="ak-more-note" data-r="morenote"></p>
         </details>
       </div>
@@ -128,10 +151,11 @@ window.HWAkku = (() => {
           <li><b>Alterung:</b> Die Kapazität sinkt jedes Jahr um den eingestellten Anteil der Anfangskapazität. Bei 2 % sind nach 15 Jahren noch 70 % übrig. Übliche Herstellergarantien: 70–80 % nach 10 Jahren bzw. 6.000 Vollzyklen.</li>
           <li><b>Anschaffung</b> = Fixkosten + Preis je kWh nutzbarer Kapazität, netto inklusive Einbau. Übliche Angebote 2026 für 30–100 kWh: etwa 400–750 €/kWh. Kleine Speicher sind je kWh teurer – das bilden die Fixkosten ab.</li>
           <li><b>Ersparnis</b> pro Jahr = vermiedener Netzbezug × Strompreis − entgangene Einspeisevergütung für den eingespeicherten Strom − Netzstrom für den Eigenverbrauch − laufende Kosten.</li>
+          <li><b>Einspeisevergütung:</b> ${hasPlants() ? 'aus den PV-Anlagen in den Einstellungen. Hängen mehrere Anlagen an einem Zähler, wird der Überschuss nach installierter Leistung (kWp) auf sie verteilt, wie es auch der Netzbetreiber macht (§ 24 Abs. 3 EEG). Endet die EEG-Vergütung einer Anlage (20 Jahre, bis zum 31.12.), gilt für ihren Anteil ab dann die Vergütung danach: für kleine Anlagen bis 100 kW der Jahresmarktwert Solar abzüglich einer Vermarktungspauschale, zuletzt etwa 3–5 ct, vorerst bis Ende 2032 gesetzlich geregelt. Im Jahr des Endes wird anteilig gerechnet.' : 'ein fester Wert. Tragen Sie die PV-Anlagen in den <a href="#einstellungen" data-view="einstellungen">Einstellungen</a> ein, rechnet die Seite auch mit dem Ende der EEG-Vergütung.'}</li>
           <li><b>Laufende Kosten:</b> Wartung braucht ein LFP-Speicher kaum, Defekte in den ersten Jahren deckt die Garantie (meist 10 Jahre). Es bleiben die Versicherung (etwa 80–250 € im Jahr) und eine Rücklage für Reparaturen nach Ende der Garantie, etwa am Wechselrichter. Vorgabe: 0,5 % der Anschaffung pro Jahr. Mit Wartungsvertrag (üblich 150–400 € im Jahr) entsprechend mehr einstellen.</li>
           <li><b>Amortisation</b> = nach wie vielen Jahren die Ersparnis die Anschaffung eingespielt hat. <b>Ergebnis</b> = Ersparnis über die ganze Lebensdauer minus Anschaffung.</li>
           <li><b>Kosten je kWh aus dem Akku</b> = (Anschaffung + laufende Kosten über die Lebensdauer) ÷ alle kWh, die der Akku in dieser Zeit liefert. Ein Akku lohnt sich, wenn diese Kosten plus die entgangene Vergütung unter dem Strompreis liegen.</li>
-          <li><b>Nicht berücksichtigt:</b> steigende oder fallende Strompreise (Preise bleiben gleich), Zinsen, Förderung, Steuern, Restwert, Notstrom, dynamische Stromtarife, Ende der EEG-Vergütung.</li>
+          <li><b>Nicht berücksichtigt:</b> steigende oder fallende Strompreise (Preise bleiben gleich), Zinsen, Förderung, Steuern, Restwert, Notstrom, dynamische Stromtarife${hasPlants() ? '' : ', Ende der EEG-Vergütung'}.</li>
           <li>Der Netzbezug von Zähler 2 (Standby der Volleinspeisung) kann ein Akku hinter Zähler 1 nicht abdecken.</li>
         </ul>
       </details>`;
@@ -154,12 +178,20 @@ window.HWAkku = (() => {
     const $ = s => root.querySelector(s);
     const set = (k, v) => { $(`[data-r="${k}"]`).innerHTML = v; };
     const box = (k, cls) => { const b = $(`[data-r="${k}"]`); b.classList.remove('is-muted', 'is-bad', 'is-good'); cls && b.classList.add(cls); };
-    for (const s of ALL) $(`[data-o="${s.k}"]`).textContent = s.fmt(p[s.k]);
+    for (const s of shown(ALL)) $(`[data-o="${s.k}"]`).textContent = s.fmt(p[s.k]);
     const startTs = data.start, endTs = data.start + data.bezug.length * data.step;
     const periodTxt = data.full ? 'in den letzten 12 Monaten' : `in den ${HW.num(data.days)} Tagen seit ${HW.dateStr(startTs)}`;
     set('basis', `Datenbasis: ${HW.dateStr(startTs)} bis ${HW.dateStr(endTs)}${data.full ? '' : ' – für eine Aussage über die Lebensdauer braucht es 12 Monate Messdaten.'}`);
     const s = evaluate(p.cap, p.power);
     const N = p.life, lossPct = HW.num(p.ageing * N);
+    const ending = plants.filter(q => q.endTs > dataEnd() && q.endTs < dataEnd() + N * YEAR).sort((a, b) => a.endTs - b.endTs);
+    if (hasPlants()) {
+      const kwp = plants.reduce((a, q) => a + q.kwp, 0);
+      const years = [...new Set(plants.map(q => q.end.slice(0, 4)))].sort();
+      set('feedininfo', `<span class="ak-slider-top"><span>Einspeisevergütung (Überschuss)</span><output>heute Ø ${HW.num(feedinNow(), 1)} ct/kWh</output></span>` +
+        `<small>${plants.length} ${plants.length > 1 ? 'Anlagen' : 'Anlage'} mit ${HW.num(kwp)} kWp aus den <a href="#einstellungen" data-view="einstellungen">Einstellungen</a> · ` +
+        `EEG-Vergütung bis ${years.join(', ')}, danach ${HW.num(p.post, 1)} ct (unter „Weitere Annahmen“)</small>`);
+    }
 
     if (data.full) {
       set('yearlabel', 'Ersparnis im 1. Jahr');
@@ -173,9 +205,11 @@ window.HWAkku = (() => {
       set('net', signed(s.net));
       set('netsub', `${HW.eur(s.total)} Ersparnis − ${HW.eur(s.invest)} Anschaffung`);
       box('netbox', s.net >= 0 ? 'is-good' : 'is-bad');
-      const lost = p.feedin / p.eff;
+      let avgFeedin = 0;
+      for (let k = 1; k <= N; k++) avgFeedin += feedinYear(k) / N;
+      const lost = avgFeedin / p.eff;
       set('ct', s.ctPerKwh != null ? `${HW.num(s.ctPerKwh, 1)} ct` : '–');
-      set('ctsub', `+ ${HW.num(lost, 1)} ct entgangene Vergütung · Netzstrom: ${HW.num(p.price, 1)} ct`);
+      set('ctsub', `+ ${HW.num(lost, 1)} ct entgangene Vergütung${ending.length ? ' (Ø)' : ''} · Netzstrom: ${HW.num(p.price, 1)} ct`);
       box('ctbox', s.ctPerKwh != null && s.ctPerKwh + lost < p.price ? 'is-good' : 'is-bad');
     } else {
       set('yearlabel', 'Stromkosten-Ersparnis');
@@ -206,6 +240,11 @@ window.HWAkku = (() => {
       sentence += s.net < 0 ? ' <b>Er macht sich nicht bezahlt.</b>'
         : s.payback <= N * 0.6 ? ` Nach etwa ${years(s.payback, true)} wäre er bezahlt – <b>das lohnt sich voraussichtlich.</b>`
         : ` Nach etwa ${years(s.payback, true)} wäre er bezahlt – <b>knapp:</b> etwas andere Preise oder ein schlechteres Jahr können das Ergebnis drehen.`;
+      if (ending.length) {
+        const names = ending.map(q => `${q.name} ${q.end.slice(0, 4)}`);
+        const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}` : names[0];
+        sentence += ` Eingerechnet ist, dass die EEG-Vergütung endet (${list}): Danach bringt der Überschuss nur noch ${HW.num(p.post, 1)} ct, gespeicherter Strom wird wertvoller.`;
+      }
     } else {
       sentence += ` – nach Verlusten und Eigenverbrauch eine Ersparnis von <b>${HW.eur(s.eurPeriod)}</b> (ohne laufende Kosten).`;
     }
@@ -283,15 +322,19 @@ window.HWAkku = (() => {
     try {
       const d = await HW.api('/api/akku');
       if (!d.available || !d.bezug.length) { root.innerHTML = '<div class="ak-head"><h2 class="ak-title">Lohnt sich ein Akku?</h2><p class="ak-intro">Es liegen noch keine Messdaten vor. Sobald die Zähler senden, rechnet diese Seite mit.</p></div>'; return; }
-      const firstLoad = !data;
       data = d; loadedAt = Date.now(); cache.clear();
-      if (firstLoad) {
+      // Vorgaben aus den Einstellungen nur übernehmen, wenn sie neu sind – sonst bleiben die eigenen Reglerstellungen
+      const key = JSON.stringify(d.defaults);
+      if (key !== defaultsKey) {
+        defaultsKey = key;
         const def = d.defaults;
-        Object.assign(p, { price: def.price_ct, feedin: def.feedin_ct, costPerKwh: def.battery_eur_kwh, fixCost: def.battery_fix_eur,
-          ageing: def.ageing_pct, life: def.life_years, opex: def.opex_pct });
+        Object.assign(p, { price: def.price_ct, feedin: def.feedin_ct, post: def.after_eeg_ct, costPerKwh: def.battery_eur_kwh,
+          fixCost: def.battery_fix_eur, eff: def.eff_pct / 100, ageing: def.ageing_pct, life: def.life_years, opex: def.opex_pct });
+        plants = def.plants.map(q => { const [y, m, dd] = q.end.split('-').map(Number); return { ...q, endTs: Date.UTC(y, m - 1, dd + 1) / 1000 }; });
+        mounted = false;
       }
       if (!mounted) mount(root);
-      for (const s of ALL) root.querySelector(`[data-k="${s.k}"]`).value = p[s.k];
+      for (const s of shown(ALL)) root.querySelector(`[data-k="${s.k}"]`).value = p[s.k];
       update(root);
     } catch (e) {
       root.innerHTML = `<p class="ak-intro">Die Messdaten konnten nicht geladen werden: ${e.message}</p>`;
@@ -299,5 +342,7 @@ window.HWAkku = (() => {
     }
   }
 
-  return { show };
+  // nach dem Speichern der Einstellungen: beim nächsten Öffnen neu laden
+  const invalidate = () => { loadedAt = 0; };
+  return { show, invalidate };
 })();

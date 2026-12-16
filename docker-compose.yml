@@ -73,6 +73,7 @@ services:
       BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY:-12}
     volumes:
       - ${HOFWATT_DATA:-./data}/backup:/backup
+      - ${HOFWATT_DATA:-./data}/app:/appdata:ro  # Einstellungen der App mitsichern
     depends_on: [victoriametrics]
 
   app:
@@ -86,16 +87,13 @@ services:
       HOFWATT_FAKTOR_Z2: ${HOFWATT_FAKTOR_Z2:-50}
       HOFWATT_MAX_KW: ${HOFWATT_MAX_KW:-200}
       HOFWATT_LEISTUNG_INVERTIERT: ${HOFWATT_LEISTUNG_INVERTIERT:-}
-      HOFWATT_ZAEHLERTAUSCH: ${HOFWATT_ZAEHLERTAUSCH:-[]}
-      HOFWATT_STROMPREIS_CT: ${HOFWATT_STROMPREIS_CT:-28}
-      HOFWATT_EINSPEISEVERGUETUNG_CT: ${HOFWATT_EINSPEISEVERGUETUNG_CT:-7.5}
-      HOFWATT_AKKUPREIS_EUR_KWH: ${HOFWATT_AKKUPREIS_EUR_KWH:-450}
-      HOFWATT_AKKU_FIXKOSTEN_EUR: ${HOFWATT_AKKU_FIXKOSTEN_EUR:-4000}
-      HOFWATT_AKKU_ALTERUNG_PROZENT: ${HOFWATT_AKKU_ALTERUNG_PROZENT:-2}
-      HOFWATT_AKKU_LEBENSDAUER_JAHRE: ${HOFWATT_AKKU_LEBENSDAUER_JAHRE:-15}
-      HOFWATT_AKKU_LAUFENDE_KOSTEN_PROZENT: ${HOFWATT_AKKU_LAUFENDE_KOSTEN_PROZENT:-0.5}
+      # Tarife, PV-Anlagen, Akku-Vorgaben und Zählertausch stehen in /data/einstellungen.json (Seite „Einstellungen“)
+      HOFWATT_EINSTELLUNGEN: /data/einstellungen.json
+      HOFWATT_EINSTELLUNGEN_PIN: ${HOFWATT_EINSTELLUNGEN_PIN:-}
     ports:
       - "${APP_PORT:-8080}:8080"
+    volumes:
+      - ${HOFWATT_DATA:-./data}/app:/data
     depends_on: [victoriametrics]
 
   # Nur für Entwicklung/Test: erzeugt Zählerdaten (Historie + live per MQTT)

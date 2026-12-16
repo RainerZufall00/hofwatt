@@ -64,7 +64,6 @@ In der `.env` mindestens anpassen:
 
 - `MQTT_PASSWORD` – eigenes Passwort (brauchen auch die Leseköpfe)
 - `HOFWATT_FAKTOR_Z2` – Wandlerfaktor von Zähler 2, sobald bekannt (lässt sich später jederzeit korrigieren, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md))
-- `HOFWATT_STROMPREIS_CT`, `HOFWATT_EINSPEISEVERGUETUNG_CT` – eure Tarife (Vorgaben für den Akku-Rechner)
 - Ports, falls 8080, 8428 oder 1883 auf der NAS schon belegt sind
 
 ### 4. Starten
@@ -73,9 +72,20 @@ In der `.env` mindestens anpassen:
 ./deploy.sh
 ```
 
-Das Skript holt den aktuellen Stand, baut die App, startet alle Dienste und prüft, ob sie laufen. Am Ende steht die Adresse der App.
+Das Skript holt den aktuellen Stand, baut die App, startet alle Dienste und prüft, ob sie laufen. Am Ende steht die Adresse der App. Beim ersten Lauf legt es außerdem die PIN für die Einstellungen an und zeigt sie an (steht danach als `HOFWATT_EINSTELLUNGEN_PIN` in der `.env`).
 
-### 5. Leseköpfe einrichten
+### 5. Einstellungen in der App
+
+In der App ganz unten auf **Einstellungen** tippen (oder `http://<NAS-IP>:8080/#einstellungen`), PIN eingeben, **Bearbeiten**:
+
+- **Strompreise:** Arbeitspreis für den Netzbezug und die Vergütung nach Ende der EEG-Vergütung (netto)
+- **PV-Anlagen:** jede Anlage einzeln mit Zähler, kWp, EEG-Vergütung und Inbetriebnahme. Das Ende der EEG-Vergütung rechnet die App selbst aus (31.12. des 20. Jahres), es lässt sich aber auch eintragen. Der Akku-Rechner nutzt die Anlagen an Zähler 1.
+- **Vorgaben für den Akku-Rechner:** Akkupreis, Fixkosten, Wirkungsgrad, Alterung, Lebensdauer, laufende Kosten
+- **Zähler- und Wandlertausch:** siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)
+
+Gespeichert wird in `hofwatt-data/app/einstellungen.json`, die nächtlich mitgesichert wird. Änderungen wirken sofort, ohne Neustart. Wandlerfaktor, Vorzeichen der Leistung, Ports und Passwörter bleiben in der `.env` (die Seite zeigt sie unter „Technik“ nur an), weil auch Telegraf sie braucht.
+
+### 6. Leseköpfe einrichten
 
 Siehe [tasmota/README.md](tasmota/README.md). Danach nach einer Minute die App öffnen – „Zuletzt aktualisiert vor … s“ zeigt, dass Daten ankommen.
 
@@ -99,9 +109,9 @@ Die Messdaten bleiben dabei immer unberührt – sie liegen getrennt in `hofwatt
 
 ## Wandlerfaktor und Zählertausch
 
-Faktor falsch eingetragen, Zähler oder Wandler getauscht? → **[ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)**: Schritt-für-Schritt-Anleitung mit Checklisten, Beispielen für die `.env` und Hilfe bei Fehlern.
+Faktor falsch eingetragen, Zähler oder Wandler getauscht? → **[ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)**: Schritt-für-Schritt-Anleitung mit Checklisten und Hilfe bei Fehlern.
 
-Kurz: Gespeichert werden immer die Display-Werte, Faktor und Tausch rechnet die App erst beim Anzeigen ein. Eine Korrektur in der `.env` und `./deploy.sh` genügen, und alle Daten stimmen rückwirkend.
+Kurz: Gespeichert werden immer die Display-Werte, Faktor und Tausch rechnet die App erst beim Anzeigen ein. Ein falscher Faktor wird in der `.env` korrigiert (dann `./deploy.sh`), ein Tausch in der App unter „Einstellungen“ eingetragen – in beiden Fällen stimmen alle Daten rückwirkend.
 
 ---
 
@@ -126,6 +136,7 @@ Der Dienst `backup` sichert jede Nacht um 2:30 Uhr nach `hofwatt-data/backup/`:
 | `voll/` | kompletter, verlustfreier Export (für `restore.sh`) | 14 Tage |
 | `monat/` | Stand am Monatsersten | 12 Monate |
 | `csv/<Jahr>/` | eine lesbare CSV-Datei pro Tag (Zeit in UTC); fehlt eine, wird sie bis zu 7 Tage später nachgeholt | für immer |
+| `voll/*.einstellungen.json` | Einstellungen der App (Preise, PV-Anlagen, Zählertausch) | 14 Tage |
 
 Ist die Datenbank beim Backup nicht erreichbar, bricht es ab (Meldung im Log von `backup`): Es entsteht keine leere Datei und die vorhandenen Backups bleiben erhalten.
 
@@ -149,6 +160,13 @@ Alles löschen und durch das Backup ersetzen (z. B. auf einer neuen NAS):
 
 ```bash
 ./restore.sh /volume1/docker/hofwatt-data/backup/voll/hofwatt-2026-10-13.native.gz --leeren
+```
+
+Einstellungen der App zurückholen (die aktuelle Datei wird dabei ersetzt; die Fassung vor dem letzten Speichern liegt außerdem als `einstellungen.bak` daneben):
+
+```bash
+cp /volume1/docker/hofwatt-data/backup/voll/hofwatt-2026-10-13.einstellungen.json /volume1/docker/hofwatt-data/app/einstellungen.json
+sudo docker compose restart app
 ```
 
 ---
@@ -195,20 +213,17 @@ Grafana (z. B. als eigener Container) → **Verbindungen → Datenquelle hinzuf�
 
 | Variable | Bedeutung |
 |---|---|
-| `HOFWATT_DATA` | Ablage für Datenbank, Backups, MQTT (NAS: `/volume1/docker/hofwatt-data`) |
+| `HOFWATT_DATA` | Ablage für Datenbank, Backups, MQTT und die Einstellungen der App (NAS: `/volume1/docker/hofwatt-data`) |
 | `APP_PORT`, `VM_PORT`, `MQTT_PORT` | Ports auf der NAS |
 | `MQTT_USER`, `MQTT_PASSWORD` | Zugang zum eigenen MQTT-Broker (Leseköpfe + Telegraf) |
 | `VM_DELETE_KEY` | Schlüssel zum Löschen in der Datenbank; legt `deploy.sh` selbst an |
 | `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` | aktuelle Wandlerfaktoren; eine Korrektur wirkt auf alle Daten |
 | `HOFWATT_MAX_KW` | größte mögliche Leistung; größere Sprünge im Zählerstand gelten als Lesefehler |
 | `HOFWATT_LEISTUNG_INVERTIERT` | Zähler mit umgekehrtem Vorzeichen bei der Leistung, z. B. `z2` (gilt für neu gespeicherte Werte und die App) |
-| `HOFWATT_ZAEHLERTAUSCH` | Zähler- und Wandlertausche, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md) |
-| `HOFWATT_STROMPREIS_CT`, `HOFWATT_EINSPEISEVERGUETUNG_CT` | Tarife (netto), Vorgaben für den Akku-Rechner |
-| `HOFWATT_AKKUPREIS_EUR_KWH`, `HOFWATT_AKKU_FIXKOSTEN_EUR` | Akkupreis: Fixkosten + Preis je kWh nutzbarer Kapazität (netto, inkl. Einbau) |
-| `HOFWATT_AKKU_ALTERUNG_PROZENT`, `HOFWATT_AKKU_LEBENSDAUER_JAHRE`, `HOFWATT_AKKU_LAUFENDE_KOSTEN_PROZENT` | Annahmen für die Rechnung über die Lebensdauer (Erläuterung in `.env.example` und in der App unter „Wie wird gerechnet?“) |
+| `HOFWATT_EINSTELLUNGEN_PIN` | PIN zum Ändern der Einstellungen in der App; legt `deploy.sh` selbst an |
 | `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_MONTHLY` | Aufbewahrung der Voll-Backups |
 
-Nach einer Änderung: `./deploy.sh`.
+Nach einer Änderung: `./deploy.sh`. Preise, PV-Anlagen, Akku-Vorgaben und Zählertausch stehen nicht in der `.env`, sondern werden in der App unter „Einstellungen“ gepflegt (siehe oben).
 
 ---
 
@@ -217,7 +232,7 @@ Nach einer Änderung: `./deploy.sh`.
 - **App zeigt „Zähler … sendet gerade keine Daten“:** Lesekopf hat kein WLAN/Strom oder sitzt nicht richtig. Tasmota-Weboberfläche des Kopfs öffnen.
 - **Logs ansehen:** `sudo docker compose logs --tail 50 telegraf` (oder `app`, `mosquitto`, `victoriametrics`).
 - **Werte unplausibel:** Display-Wert am Zähler × Faktor mit dem Zählerstand in der App vergleichen; in der App steht der Display-Wert klein darunter. Ist der Faktor falsch, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md).
-- **„Die neuen Werte von Zähler … passen nicht zum bisherigen Zählerstand“:** meist ein Zählertausch, der noch nicht in der `.env` steht, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md). Sonst sitzt der Lesekopf evtl. auf dem falschen Zähler.
+- **„Die neuen Werte von Zähler … passen nicht zum bisherigen Zählerstand“:** meist ein Zählertausch, der noch nicht in den Einstellungen steht, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md). Sonst sitzt der Lesekopf evtl. auf dem falschen Zähler.
 - **„≈“ an einem Balken:** In diesem Zeitraum fehlten Messwerte; der Wert ist gleichmäßig verteilt geschätzt. Die Summe über die Lücke stimmt trotzdem.
 
 ---
