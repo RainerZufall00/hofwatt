@@ -12,7 +12,7 @@ Zum Abhaken während der Testphase. Die Einrichtung selbst steht im [README](REA
 
 ## Tag 1: Einrichten
 
-- [ ] Einrichtung nach README, Schritte 1–4: Ordner angelegt, Projekt `hofwatt` im Container Manager erstellt.
+- [ ] Einrichtung nach README, Schritte 1–4: Ordner `docker/hofwatt` angelegt, Projekt `hofwatt` im Container Manager erstellt.
 - [ ] Container Manager → Projekt → hofwatt: alle fünf Container „Wird ausgeführt“, keiner startet ständig neu.
 - [ ] App im Browser öffnen: „Noch keine Daten“ ist richtig, solange die Leseköpfe noch nicht senden.
 - [ ] **Einstellungen** in der App eintragen (PIN aus der Projekt-Konfiguration): Strompreis, alle PV-Anlagen, Vergütung nach EEG-Ende.
@@ -26,8 +26,8 @@ Zum Abhaken während der Testphase. Die Einrichtung selbst steht im [README](REA
 
 ## Tag 2
 
-- [ ] **Backup** ist gelaufen: `ls -lh /volume1/docker/hofwatt-data/backup/voll/` zeigt eine Datei `hofwatt-<Datum>.native.gz` und die Einstellungen `hofwatt-<Datum>.einstellungen.json`.
-- [ ] **Hyper Backup** für `docker/hofwatt-data/backup` eingerichtet.
+- [ ] **Backup** ist gelaufen: In der File Station liegt unter `docker/hofwatt/backup/voll` eine Datei `hofwatt-<Datum>.native.gz` und die Einstellungen `hofwatt-<Datum>.einstellungen.json`.
+- [ ] **Hyper Backup** für `docker/hofwatt/backup` eingerichtet.
 - [ ] **Wandlerfaktor:** Die Tageswerte müssen zur Anlage passen. Die 40 kWp an Zähler 2 liefern im Winter etwa 10–60 kWh am Tag, im Sommer höchstens etwa 250 kWh. Etwa 50-mal zu viel heißt: Das Display zeigt schon echte Werte, Faktor 1 eintragen ([ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)).
 - [ ] **App aufs Handy** legen (README, „App aufs Handy und Tablet“).
 

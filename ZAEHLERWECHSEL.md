@@ -137,7 +137,7 @@ Ein falsch eingetragener Tausch lässt sich jederzeit korrigieren: Werte im Eint
 
 **Die App startet nach der Änderung nicht (Container startet immer wieder neu).** Die Ursache steht im Protokoll: Container Manager → Container → `hofwatt-app-1` → Protokoll.
 
-Meist ist ein Wert keine Zahl (z. B. `HOFWATT_FAKTOR_Z2: "40,0"` statt `"40"`) oder die Einstellungsdatei wurde von Hand bearbeitet und ist fehlerhaft. Dann in der File Station die vorige Fassung zurückholen: `hofwatt-data/app/einstellungen.bak` nach `einstellungen.json` kopieren (oder eine aus `hofwatt-data/backup/voll/`, siehe README → Wiederherstellen).
+Meist ist ein Wert keine Zahl (z. B. `HOFWATT_FAKTOR_Z2: "40,0"` statt `"40"`) oder die Einstellungsdatei wurde von Hand bearbeitet und ist fehlerhaft. Dann in der File Station die vorige Fassung zurückholen: `docker/hofwatt/app/einstellungen.bak` nach `einstellungen.json` kopieren (oder eine aus `docker/hofwatt/backup/voll/`, siehe README → Wiederherstellen).
 
 **Der gelbe Hinweis bleibt.** Dann passt der Eintrag nicht zu den Messwerten:
 
@@ -159,6 +159,6 @@ Meist ist ein Wert keine Zahl (z. B. `HOFWATT_FAKTOR_Z2: "40,0"` statt `"40"`) o
 
 ## Hintergrund
 
-Gespeichert werden die Display-Werte (`strom_*_roh`). Die Tauscheinträge liegen in `hofwatt-data/app/einstellungen.json` und werden jede Nacht mitgesichert. Die App rechnet daraus einen durchgehenden Zählerstand: Display × Faktor, und nach jedem Tausch wird der neue Zähler nahtlos an den alten angesetzt. Mengen sind immer Differenzen dieses Zählerstands.
+Gespeichert werden die Display-Werte (`strom_*_roh`). Die Tauscheinträge liegen in `app/einstellungen.json` im Datenordner und werden jede Nacht mitgesichert. Die App rechnet daraus einen durchgehenden Zählerstand: Display × Faktor, und nach jedem Tausch wird der neue Zähler nahtlos an den alten angesetzt. Mengen sind immer Differenzen dieses Zählerstands.
 
 Die zusätzlich gespeicherten Werte ohne `_roh` (für Grafana) hat Telegraf mit dem jeweils eingetragenen Faktor multipliziert. Nach einer Korrektur oder einem Tausch stimmen sie für die Zeit davor nicht bzw. springen beim Tausch. Für eigene Auswertungen deshalb die `_roh`-Werte nehmen (siehe [README](README.md#daten-ohne-die-app-nutzen)).
