@@ -42,10 +42,15 @@ Hofwatt besteht aus fünf Docker-Containern, die als **Projekt im Container Mana
 
 Die vier `hofwatt-*`-Images baut GitHub bei jeder Änderung selbst (`.github/workflows/images.yml`, vorher laufen die Tests), mit der Konfiguration schon darin. Deshalb braucht das Projekt auf der NAS nur eine einzige Datei: [`synology/docker-compose.yml`](synology/docker-compose.yml).
 
-Programm und Daten liegen getrennt:
+Alles liegt im Projektordner `/volume1/docker/hofwatt`:
 
-- `/volume1/docker/hofwatt` – der Projektordner, enthält nur die `docker-compose.yml`.
-- `/volume1/docker/hofwatt-data` – alle Daten: `victoriametrics/` (Datenbank), `mosquitto/`, `app/` (Einstellungen der App), `backup/`. **Das ist der wertvolle Teil.**
+- `docker-compose.yml` – die Projekt-Konfiguration (legt der Container Manager an)
+- `victoriametrics/` – die Datenbank
+- `backup/` – die nächtlichen Backups. **Das ist der wertvolle Teil**, der per Hyper Backup extern gesichert wird.
+- `app/` – die Einstellungen der App (Preise, PV-Anlagen, Zählertausch)
+- `mosquitto/` – Zwischenspeicher des MQTT-Brokers
+
+Die Unterordner legt Docker beim ersten Start selbst an.
 
 ### 1. Voraussetzungen
 
@@ -53,18 +58,9 @@ Programm und Daten liegen getrennt:
 2. **Feste IP für die NAS:** im Router (z. B. Fritzbox → Heimnetz → Netzwerk → Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“). Die Leseköpfe senden an diese Adresse.
 3. **Ports:** Hofwatt braucht 8080 (App), 8428 (Datenbank) und 1883 (MQTT). Läuft auf der NAS schon ein anderer MQTT-Broker (z. B. von Home Assistant) oder etwas auf 8080, in Schritt 3 nur die **linke** Zahl ändern (z. B. `"1884:1883"`) und den Port später auch in Tasmota eintragen.
 
-### 2. Ordner anlegen
+### 2. Projektordner anlegen
 
-In der **File Station** im freigegebenen Ordner `docker` anlegen (fehlt `docker`, unter Systemsteuerung → Freigegebener Ordner erstellen):
-
-```
-docker/hofwatt
-docker/hofwatt-data
-docker/hofwatt-data/victoriametrics
-docker/hofwatt-data/mosquitto
-docker/hofwatt-data/app
-docker/hofwatt-data/backup
-```
+In der **File Station** im freigegebenen Ordner `docker` den Ordner **`hofwatt`** anlegen. Fehlt `docker`, unter Systemsteuerung → Freigegebener Ordner erstellen (oder er entsteht mit dem Container Manager).
 
 ### 3. Projekt im Container Manager anlegen
 
@@ -76,7 +72,6 @@ docker/hofwatt-data/backup
    - `HOFWATT_EINSTELLUNGEN_PIN` – eigene PIN, z. B. 6 Ziffern. Mit `bitte-aendern` lassen sich die Einstellungen in der App nur ansehen.
    - `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` – Wandlerfaktoren (z. B. 250/5 A → 50). Unsicher? Erst einmal 50 lassen, später korrigieren – die App rechnet dann alle Daten neu ([ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)).
    - `VM_DELETE_KEY` – eine beliebige lange Zeichenfolge (Buchstaben und Ziffern), schützt die Datenbank vor dem Löschen.
-   - Liegen die Daten nicht unter `/volume1/docker/hofwatt-data`, die Pfade unten bei `volumes:` anpassen.
 5. **Weiter** → „Web-Portal über Web Station einrichten“ **nicht** anhaken → **Weiter** → Haken bei „Projekt nach Erstellung starten“ → **Fertig**.
 
 Der Container Manager lädt jetzt die Images (beim ersten Mal 2–5 Minuten) und startet alles. Die eingetragenen Werte stehen nur auf der NAS, nicht bei GitHub.
@@ -100,7 +95,7 @@ In der App ganz unten auf **Einstellungen** tippen (oder `http://<NAS-IP>:8080/#
 - **Vorgaben für den Akku-Rechner:** Akkupreis, Fixkosten, Wirkungsgrad, Alterung, Lebensdauer, laufende Kosten
 - **Zähler- und Wandlertausch:** siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)
 
-Gespeichert wird in `hofwatt-data/app/einstellungen.json`, die nächtlich mitgesichert wird. Änderungen wirken sofort, ohne Neustart. Wandlerfaktor, Vorzeichen der Leistung, Ports und Passwörter stehen in der Projekt-Konfiguration (die Seite zeigt sie unter „Technik“ nur an), weil auch Telegraf sie braucht.
+Gespeichert wird in `docker/hofwatt/app/einstellungen.json`, die nächtlich mitgesichert wird. Änderungen wirken sofort, ohne Neustart. Wandlerfaktor, Vorzeichen der Leistung, Ports und Passwörter stehen in der Projekt-Konfiguration (die Seite zeigt sie unter „Technik“ nur an), weil auch Telegraf sie braucht.
 
 ### 6. Leseköpfe einrichten
 
@@ -116,8 +111,8 @@ Siehe [App aufs Handy und Tablet](#app-aufs-handy-und-tablet).
 
 ### 8. Am nächsten Morgen
 
-- **Backup prüfen:** Es läuft nachts um 2:30 Uhr. In der File Station unter `docker/hofwatt-data/backup/voll` müssen `hofwatt-<Datum>.native.gz` (und, sobald etwas gespeichert wurde, `hofwatt-<Datum>.einstellungen.json`) liegen.
-- **Hyper Backup** einrichten: den Ordner `docker/hofwatt-data/backup` auf ein externes Ziel sichern (siehe [Backup](#backup)).
+- **Backup prüfen:** Es läuft nachts um 2:30 Uhr. In der File Station unter `docker/hofwatt/backup/voll` müssen `hofwatt-<Datum>.native.gz` (und, sobald etwas gespeichert wurde, `hofwatt-<Datum>.einstellungen.json`) liegen.
+- **Hyper Backup** einrichten: den Ordner `docker/hofwatt/backup` auf ein externes Ziel sichern (siehe [Backup](#backup)).
 - Nach ein bis zwei Tagen **Wandlerfaktor plausibel?** (siehe tasmota/README.md, Punkt „Prüfen“).
 - Alles Weitere für die Testphase (Gegenprobe von Hand, Ausfall testen, nach 4 Wochen, nach 12 Monaten): [TEST-CHECKLISTE.md](TEST-CHECKLISTE.md).
 
@@ -131,7 +126,7 @@ Siehe [App aufs Handy und Tablet](#app-aufs-handy-und-tablet).
 | Einstellung ändern (Passwort, PIN, Faktor, Vorzeichen, Ports) | Projekt → hofwatt → Stoppen → Registerkarte **YAML-Konfiguration** → Bearbeiten → Speichern → Projekt **Erstellen** bzw. Starten (die Container werden mit den neuen Werten neu angelegt) |
 | Backup sofort auslösen | Container → `hofwatt-backup-1` → Terminal → Erstellen ▸ **Mit Befehl starten**: `backup.sh` |
 
-Die Container nicht einzeln über „Container“ löschen oder bearbeiten, immer über das Projekt. Die Daten in `hofwatt-data` bleiben bei allem erhalten, auch wenn das Projekt gelöscht und neu angelegt wird.
+Die Container nicht einzeln über „Container“ löschen oder bearbeiten, immer über das Projekt. Die Daten in den Unterordnern von `docker/hofwatt` bleiben erhalten, wenn Container oder Images neu angelegt werden.
 
 ---
 
@@ -151,12 +146,12 @@ Hat sich die `synology/docker-compose.yml` selbst geändert (steht dann in den R
 
 **Bestimmte Version festhalten oder zurückrollen:** In der YAML-Konfiguration bei allen vier `hofwatt-*`-Images `:latest` durch eine Version ersetzen, z. B. `:0.9` (Release) oder `:sha-a5585f9` (einzelner Stand, Liste auf GitHub unter Packages), dann das Projekt neu erstellen.
 
-Die Messdaten bleiben dabei immer unberührt – sie liegen getrennt in `hofwatt-data`.
+Die Messdaten bleiben dabei immer unberührt – sie liegen in den Ordnern, nicht in den Images.
 
 <details>
 <summary>Alternative: Installation per SSH mit <code>deploy.sh</code> (Git-Klon auf der NAS)</summary>
 
-Für alle, die lieber auf der Kommandozeile arbeiten. Nicht gleichzeitig mit dem Container-Manager-Projekt betreiben (gleiche Ports und Namen).
+Für alle, die lieber auf der Kommandozeile arbeiten. Hier ist `/volume1/docker/hofwatt` ein Git-Klon, die Daten liegen deshalb getrennt in `/volume1/docker/hofwatt-data`. Nicht gleichzeitig mit dem Container-Manager-Projekt betreiben (gleiche Ports und Namen).
 
 ```bash
 git clone https://github.com/RainerZufall00/hofwatt.git /volume1/docker/hofwatt
@@ -192,7 +187,7 @@ Bedienung: Zeitraum oben wählen, mit ◀ ▶ oder Wischen blättern, aufs Datum
 
 ## Backup
 
-Der Dienst `backup` sichert jede Nacht um 2:30 Uhr nach `hofwatt-data/backup/`:
+Der Dienst `backup` sichert jede Nacht um 2:30 Uhr nach `docker/hofwatt/backup/`:
 
 | Ordner | Inhalt | Aufbewahrung |
 |---|---|---|
@@ -203,7 +198,7 @@ Der Dienst `backup` sichert jede Nacht um 2:30 Uhr nach `hofwatt-data/backup/`:
 
 Ist die Datenbank beim Backup nicht erreichbar, bricht es ab (Meldung im Log von `backup`): Es entsteht keine leere Datei und die vorhandenen Backups bleiben erhalten.
 
-**Hyper Backup:** den Ordner `docker/hofwatt-data/backup` sichern – **nicht** `hofwatt-data/victoriametrics`, denn die laufende Datenbank lässt sich so nicht konsistent kopieren.
+**Hyper Backup:** den Ordner `docker/hofwatt/backup` sichern – **nicht** `docker/hofwatt/victoriametrics`, denn die laufende Datenbank lässt sich so nicht konsistent kopieren.
 
 Backup sofort auslösen: Container Manager → Container → `hofwatt-backup-1` → Terminal → Erstellen ▸ **Mit Befehl starten**: `backup.sh` (per SSH: `sudo docker exec hofwatt-backup-1 backup.sh`).
 
@@ -217,9 +212,9 @@ restore.sh /backup/voll/hofwatt-2026-10-13.native.gz                # Backup erg
 restore.sh /backup/voll/hofwatt-2026-10-13.native.gz --leeren       # alles löschen und durch das Backup ersetzen (z. B. auf einer neuen NAS)
 ```
 
-Das Skript fragt vor dem Einspielen nach (`ja` eintippen). Ein Backup von woanders vorher mit der File Station nach `docker/hofwatt-data/backup/voll` kopieren. Per SSH (Installation mit `deploy.sh`) geht dasselbe mit `./restore.sh /volume1/docker/hofwatt-data/backup/voll/… [--leeren]`.
+Das Skript fragt vor dem Einspielen nach (`ja` eintippen). Ein Backup von woanders vorher mit der File Station nach `docker/hofwatt/backup/voll` kopieren. Per SSH (Installation mit `deploy.sh`) geht dasselbe mit `./restore.sh /volume1/docker/hofwatt-data/backup/voll/… [--leeren]`.
 
-**Einstellungen der App zurückholen:** In der File Station `docker/hofwatt-data/backup/voll/hofwatt-<Datum>.einstellungen.json` nach `docker/hofwatt-data/app/` kopieren und in `einstellungen.json` umbenennen (die vorhandene Datei ersetzen), dann das Projekt stoppen und starten. Die Fassung vor dem letzten Speichern liegt außerdem als `einstellungen.bak` daneben.
+**Einstellungen der App zurückholen:** In der File Station `docker/hofwatt/backup/voll/hofwatt-<Datum>.einstellungen.json` nach `docker/hofwatt/app/` kopieren und in `einstellungen.json` umbenennen (die vorhandene Datei ersetzen), dann das Projekt stoppen und starten. Die Fassung vor dem letzten Speichern liegt außerdem als `einstellungen.bak` daneben.
 
 ---
 
@@ -267,7 +262,7 @@ Im Container Manager stehen sie im Block EINSTELLUNGEN der Projekt-Konfiguration
 
 | Variable | Bedeutung |
 |---|---|
-| `HOFWATT_DATA` | nur `.env`: Ablage für Datenbank, Backups, MQTT und die Einstellungen der App (NAS: `/volume1/docker/hofwatt-data`) |
+| `HOFWATT_DATA` | nur `.env`: Ablage für Datenbank, Backups, MQTT und die Einstellungen der App (SSH-Installation: `/volume1/docker/hofwatt-data`) |
 | `APP_PORT`, `VM_PORT`, `MQTT_PORT` | nur `.env`: Ports auf der NAS |
 | `MQTT_USER`, `MQTT_PASSWORD` | Zugang zum eigenen MQTT-Broker (Leseköpfe + Telegraf) |
 | `VM_DELETE_KEY` | Schlüssel zum Löschen in der Datenbank (nötig für `restore.sh --leeren`); `deploy.sh` legt ihn selbst an |
@@ -286,7 +281,7 @@ Nach einer Änderung: Projekt neu erstellen bzw. `./deploy.sh`. Preise, PV-Anlag
 
 - **Projekt lässt sich nicht erstellen, „denied“ / „unauthorized“:** Die Images bei GitHub sind nicht öffentlich, siehe Schritt 3 der Einrichtung.
 - **„port is already allocated“ / „address already in use“:** Ein Port ist belegt. In der Projekt-Konfiguration bei `ports:` die linke Zahl ändern (siehe Schritt 1).
-- **„Bind mount failed … does not exist“:** Ein Ordner aus Schritt 2 fehlt oder der Pfad bei `volumes:` stimmt nicht.
+- **„Bind mount failed … does not exist“:** Der Projektordner `docker/hofwatt` fehlt (Schritt 2) oder beim Anlegen wurde ein anderer Pfad gewählt. Notfalls die Unterordner `victoriametrics`, `mosquitto`, `app` und `backup` darin von Hand anlegen.
 - **Ein Container startet immer wieder neu:** Container → Container anklicken → **Protokoll**. MQTT-Broker: Passwort steht noch auf `bitte-aendern`. App: meist ein Tippfehler in den Einstellungen (z. B. `HOFWATT_FAKTOR_Z2: "40,0"` statt `"40"`), das Protokoll nennt die Zeile.
 - **Einstellungen lassen sich in der App nicht speichern („Ändern ist ausgeschaltet“):** `HOFWATT_EINSTELLUNGEN_PIN` steht noch auf `bitte-aendern`.
 - **App zeigt „Zähler … sendet gerade keine Daten“:** Lesekopf hat kein WLAN/Strom oder sitzt nicht richtig. Tasmota-Weboberfläche des Kopfs öffnen.

@@ -1,9 +1,8 @@
 # Hofwatt – zum Einfügen in den Synology Container Manager
 # (Container Manager → Projekt → Erstellen → Quelle „docker-compose.yml erstellen“).
 #
-# Vorher in der File Station anlegen:
-#   /volume1/docker/hofwatt         (Projektordner, bleibt leer)
-#   /volume1/docker/hofwatt-data    mit den Unterordnern victoriametrics, mosquitto, app, backup
+# Vorher in der File Station nur den Projektordner anlegen: docker/hofwatt
+# Alles liegt darin: diese Datei und die Daten (victoriametrics, mosquitto, app, backup – werden beim ersten Start angelegt).
 #
 # Anzupassen ist nur der Block EINSTELLUNGEN direkt hierunter, alles andere bleibt, wie es ist.
 # Anleitung: https://github.com/RainerZufall00/hofwatt#einrichtung-auf-der-synology
@@ -60,7 +59,7 @@ services:
     ports:
       - "1883:1883"
     volumes:
-      - /volume1/docker/hofwatt-data/mosquitto:/mosquitto/data
+      - ./mosquitto:/mosquitto/data
 
   telegraf:
     <<: *common
@@ -84,15 +83,15 @@ services:
     ports:
       - "8428:8428"
     volumes:
-      - /volume1/docker/hofwatt-data/victoriametrics:/storage
+      - ./victoriametrics:/storage
 
   backup:
     <<: *common
     image: ghcr.io/rainerzufall00/hofwatt-backup:latest
     environment: *einstellungen
     volumes:
-      - /volume1/docker/hofwatt-data/backup:/backup
-      - /volume1/docker/hofwatt-data/app:/appdata:ro
+      - ./backup:/backup
+      - ./app:/appdata:ro
     depends_on: [victoriametrics]
 
   app:
@@ -102,5 +101,5 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - /volume1/docker/hofwatt-data/app:/data
+      - ./app:/data
     depends_on: [victoriametrics]
