@@ -95,7 +95,7 @@ async def settings_payload(svc: Service) -> dict:
 async def require_pin(request: Request) -> None:
     svc, state = service(request), request.app.state
     if not svc.s.pin:
-        raise HTTPException(403, "Ändern ist ausgeschaltet: In der .env auf der NAS fehlt HOFWATT_EINSTELLUNGEN_PIN.")
+        raise HTTPException(403, "Ändern ist ausgeschaltet: In der Docker-Konfiguration auf der NAS ist HOFWATT_EINSTELLUNGEN_PIN nicht gesetzt (oder steht noch auf „bitte-aendern“).")
     now = time.monotonic()
     state.pin_fails = [t for t in state.pin_fails if now - t < PIN_WINDOW]
     if len(state.pin_fails) >= PIN_MAX_FAILS:

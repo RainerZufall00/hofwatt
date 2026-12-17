@@ -1,5 +1,5 @@
 // Hofwatt – Einstellungen: Strompreise, PV-Anlagen (EEG-Ende), Vorgaben für den Akku-Rechner, Zähler- und Wandlertausch.
-// Ansehen kann jeder, Speichern nur mit PIN (HOFWATT_EINSTELLUNGEN_PIN in der .env). Geprüft wird im Backend.
+// Ansehen kann jeder, Speichern nur mit PIN (HOFWATT_EINSTELLUNGEN_PIN in der Docker-Konfiguration). Geprüft wird im Backend.
 window.HWSettings = (() => {
   let cfg = null, draft = null, pin = null, errors = [], note = '', root = null;
   const METER = { z1: 'Zähler 1 (Überschuss)', z2: 'Zähler 2 (Volleinspeisung)' };
@@ -80,7 +80,7 @@ window.HWSettings = (() => {
         ${field(`zaehlertausch.${i}.neu.einspeisung_kwh`, 'Einspeisung (2.8.0)', { unit: 'kWh' })}
       </div>` : '') + (t.faktor_alt != null ? `
       <div class="st-grid">
-        ${field(`zaehlertausch.${i}.faktor_alt`, 'Wandlerfaktor vor dem Tausch', { unit: '×', hint: `Der neue Faktor gehört in die .env (HOFWATT_FAKTOR_${t.zaehler.toUpperCase()}, zurzeit ×${HW.num(f)}), danach ./deploy.sh.` })}
+        ${field(`zaehlertausch.${i}.faktor_alt`, 'Wandlerfaktor vor dem Tausch', { unit: '×', hint: `Der neue Faktor gehört in die Docker-Konfiguration (HOFWATT_FAKTOR_${t.zaehler.toUpperCase()}, zurzeit ×${HW.num(f)}), siehe ZAEHLERWECHSEL.md.` })}
       </div>` : ''));
     }).join('');
     return list + `<button type="button" class="st-add" data-add="zaehlertausch">+ Tausch eintragen</button>`;
@@ -103,7 +103,7 @@ window.HWSettings = (() => {
   }
 
   function lockHtml() {
-    if (!cfg.pin_set) return '<p class="st-hint">Ändern ist ausgeschaltet: In der .env auf der NAS fehlt <code>HOFWATT_EINSTELLUNGEN_PIN</code> (./deploy.sh legt sie an).</p>';
+    if (!cfg.pin_set) return '<p class="st-hint">Ändern ist ausgeschaltet: In der Docker-Konfiguration auf der NAS ist <code>HOFWATT_EINSTELLUNGEN_PIN</code> nicht gesetzt oder steht noch auf „bitte-aendern“.</p>';
     if (pin != null) return '<div class="st-lockrow"><span class="st-unlocked">Bearbeiten aktiv</span><button type="button" class="st-btn" data-act="lock">Sperren</button></div>';
     return `<form class="st-lockrow" data-act="unlock"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" class="st-pin">` +
       `<button class="st-btn st-primary">Bearbeiten</button></form><small class="st-err st-pinmsg">${esc(note)}</small>`;
@@ -141,7 +141,7 @@ window.HWSettings = (() => {
         </section>
       </fieldset>
       ${watchHtml()}
-      <section class="card"><h3>Technik <small class="st-hint">nur in der .env auf der NAS änderbar</small></h3>
+      <section class="card"><h3>Technik <small class="st-hint">nur in der Docker-Konfiguration auf der NAS änderbar</small></h3>
         <dl class="st-fixed">
           <dt>Wandlerfaktor Zähler 1</dt><dd>×${HW.num(f.faktor.z1)}</dd>
           <dt>Wandlerfaktor Zähler 2</dt><dd>×${HW.num(f.faktor.z2)}</dd>
@@ -149,7 +149,7 @@ window.HWSettings = (() => {
           <dt>Plausibilitätsgrenze</dt><dd>${HW.num(f.max_kw)} kW</dd>
           <dt>Einstellungsdatei</dt><dd>${esc(f.datei)}<br><small>${saved}</small></dd>
         </dl>
-        <p class="st-hint">Diese Werte braucht auch Telegraf. Ändern: .env bearbeiten, dann ./deploy.sh. Ein falsch eingetragener Faktor wirkt nach der Korrektur rückwirkend auf alle Daten.</p>
+        <p class="st-hint">Diese Werte braucht auch Telegraf. Ändern: Container Manager → Projekt „hofwatt“ → YAML bearbeiten und neu erstellen (bzw. .env und ./deploy.sh). Ein falsch eingetragener Faktor wirkt nach der Korrektur rückwirkend auf alle Daten.</p>
       </section>
       <div class="st-bar" ${pin != null && (dirty() || note) ? '' : 'hidden'}>
         <span class="st-barmsg">${esc(note)}</span>

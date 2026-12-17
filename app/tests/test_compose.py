@@ -1,0 +1,34 @@
+"""Die Compose-Datei für den Synology Container Manager muss zur Haupt-Compose-Datei passen."""
+import re
+from pathlib import Path
+
+import pytest
+
+yaml = pytest.importorskip("yaml")
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def services(name):
+    text = re.sub(r"\$\{[^}]*\}", "X", (ROOT / name).read_text())  # ${VAR:-…} aus der .env-Variante
+    return yaml.safe_load(text)["services"]
+
+
+def test_synology_compose_matches_main():
+    main = {k: v for k, v in services("docker-compose.yml").items() if "dev" not in v.get("profiles", [])}
+    syn = services("synology/docker-compose.yml")
+    assert syn.keys() == main.keys()
+    for name, m in main.items():
+        s = syn[name]
+        assert s["image"].rsplit(":", 1)[0] == m["image"].rsplit(":", 1)[0], name
+        assert set(m.get("environment", {})) - {"VM_DELETE_KEY"} <= set(s["environment"]), name
+        targets = lambda svc: sorted(v.split(":")[1] for v in svc.get("volumes", []))  # noqa: E731
+        assert targets(s) == targets(m), name
+        ports = lambda svc: sorted(p.split(":")[-1] for p in svc.get("ports", []))  # noqa: E731
+        assert ports(s) == ports(m), name
+        assert s.get("depends_on") == m.get("depends_on"), name
+        assert s["restart"] == "unless-stopped", name
+    # Löschschlüssel: in der Synology-Datei über -envflag.enable statt über die Kommandozeile
+    flags = lambda svc: sorted(c.split("=")[0] for c in svc["command"])  # noqa: E731
+    assert flags(syn["victoriametrics"]) == sorted({*flags(main["victoriametrics"]), "-envflag.enable"} - {"-deleteAuthKey"})
+    assert syn["victoriametrics"]["environment"]["deleteAuthKey"] == syn["backup"]["environment"]["VM_DELETE_KEY"]
+    assert "VM_DELETE_KEY" in syn["backup"]["environment"]

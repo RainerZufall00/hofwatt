@@ -8,21 +8,20 @@ Zum Abhaken während der Testphase. Die Einrichtung selbst steht im [README](REA
 - [ ] **Wandlerfaktoren** beider Zähler herausfinden: Typenschild der Wandler (z. B. 250/5 A → 50), Rechnung oder Netzbetreiber.
 - [ ] **PV-Anlagen** an Zähler 1 zusammenstellen: kWp, EEG-Vergütung in ct/kWh, Monat und Jahr der Inbetriebnahme (steht auf den Abrechnungen des Netzbetreibers). Dazu die Anlage an Zähler 2.
 - [ ] **Strompreis** (Arbeitspreis netto) von der letzten Stromrechnung.
-- [ ] **GitHub-Token** für die NAS anlegen (README, Schritt 7a).
+- [ ] **MQTT-Passwort und PIN** ausdenken und notieren (kommen in die Projekt-Konfiguration).
 
 ## Tag 1: Einrichten
 
-- [ ] Einrichtung nach README, Schritte 1–8. `./deploy.sh` meldet „Fertige Images geladen (sha-…)“.
-  Steht dort „baue auf der NAS“: Login bei `ghcr.io` prüfen (README, Schritt 7a). Läuft aber trotzdem.
-- [ ] `sudo docker compose ps`: alle fünf Container `Up`, die App `(healthy)`.
+- [ ] Einrichtung nach README, Schritte 1–4: Ordner angelegt, Projekt `hofwatt` im Container Manager erstellt.
+- [ ] Container Manager → Projekt → hofwatt: alle fünf Container „Wird ausgeführt“, keiner startet ständig neu.
 - [ ] App im Browser öffnen: „Noch keine Daten“ ist richtig, solange die Leseköpfe noch nicht senden.
-- [ ] **Einstellungen** in der App eintragen (PIN steht in der `.env`): Strompreis, alle PV-Anlagen, Vergütung nach EEG-Ende.
-- [ ] Leseköpfe einrichten ([tasmota/README.md](tasmota/README.md)) und mit dem `mosquitto_sub`-Befehl aus Schritt 10 prüfen, dass Nachrichten ankommen.
+- [ ] **Einstellungen** in der App eintragen (PIN aus der Projekt-Konfiguration): Strompreis, alle PV-Anlagen, Vergütung nach EEG-Ende.
+- [ ] Leseköpfe einrichten ([tasmota/README.md](tasmota/README.md)) und nach einer Minute in der App prüfen, dass „Zuletzt aktualisiert vor … s“ erscheint (sonst README, Schritt 6).
 
 ## Tag 1: Stimmen die Werte?
 
 - [ ] **Zählerstand:** Unter jedem Zählerstand in der App steht klein „Display: …“. Der Wert muss genau der Anzeige am Zähler entsprechen (1.8.0 Bezug, 2.8.0 Einspeisung).
-- [ ] **Vorzeichen bei Sonne:** Die Übersicht muss bei Sonne **Einspeisung** zeigen, nicht Bezug. Ist es bei einem Zähler umgekehrt: `HOFWATT_LEISTUNG_INVERTIERT=z2` (bzw. `z1`) in die `.env`, dann `./deploy.sh`.
+- [ ] **Vorzeichen bei Sonne:** Die Übersicht muss bei Sonne **Einspeisung** zeigen, nicht Bezug. Ist es bei einem Zähler umgekehrt: `HOFWATT_LEISTUNG_INVERTIERT: "z2"` (bzw. `"z1"`) in der Projekt-Konfiguration, dann das Projekt neu erstellen.
 - [ ] **Leistung plausibel:** Die angezeigte Einspeisung mit der Anzeige der Wechselrichter vergleichen. Zähler 2 sollte grob das liefern, was die Wechselrichter der 40-kWp-Anlage gerade zeigen.
 
 ## Tag 2
@@ -43,7 +42,7 @@ Einmal am Tag zur gleichen Uhrzeit die Displays ablesen und hier notieren. Die D
 | | | | |
 
 - [ ] **Ausfall testen:** Einen Lesekopf für etwa eine Stunde vom Strom nehmen. Danach muss die App die Lücke mit „≈“ zeigen, und die Tagessumme muss trotzdem zur Gegenprobe passen.
-- [ ] **Neustart der NAS:** Nach einem Neustart müssen alle Container von selbst wieder laufen (`sudo docker compose ps`).
+- [ ] **Neustart der NAS:** Nach einem Neustart müssen alle Container von selbst wieder laufen (Container Manager → Projekt → hofwatt).
 
 ## Nach 4 Wochen
 
@@ -57,8 +56,4 @@ Einmal am Tag zur gleichen Uhrzeit die Displays ablesen und hier notieren. Die D
 
 ## Wenn etwas hakt
 
-README, Abschnitt [„Wenn etwas nicht stimmt“](README.md#wenn-etwas-nicht-stimmt). Die Ursache steht fast immer in:
-
-```bash
-cd /volume1/docker/hofwatt && sudo docker compose logs --tail 30 app
-```
+README, Abschnitt [„Wenn etwas nicht stimmt“](README.md#wenn-etwas-nicht-stimmt). Die Ursache steht fast immer im Protokoll des Containers: Container Manager → Container → z. B. `hofwatt-app-1` → Protokoll.

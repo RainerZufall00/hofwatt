@@ -1,35 +1,23 @@
 #!/bin/bash
-# Backup in VictoriaMetrics zurückspielen.
+# Backup in VictoriaMetrics zurückspielen (per SSH auf der NAS, im Ordner mit docker-compose.yml und .env).
+# Ruft restore.sh im backup-Container auf; ohne SSH geht dasselbe im Container Manager (README → Backup → Wiederherstellen).
 #
 #   ./restore.sh <backup.native.gz>            Daten aus dem Backup ergänzen (vorhandene bleiben, doppelte Werte werden zusammengeführt)
 #   ./restore.sh <backup.native.gz> --leeren   vorher alle Hofwatt-Daten löschen (z. B. nach Fehlbedienung)
 #
-# Backups liegen unter $HOFWATT_DATA/backup/voll/ (täglich) und …/monat/ (monatlich).
+# Die Datei muss im Backup-Ordner liegen ($HOFWATT_DATA/backup/voll/ oder …/monat/).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 file=${1:-}
 [ -f "$file" ] || { echo "Aufruf: ./restore.sh <datei.native.gz> [--leeren]"; exit 1; }
 env_get() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true; }
-VM_PORT=$(env_get VM_PORT); VM="http://localhost:${VM_PORT:-8428}"
-curl -fsS "$VM/health" >/dev/null || { echo "VictoriaMetrics unter $VM nicht erreichbar."; exit 1; }
-
-count() { curl -fsS --get "$VM/api/v1/query" --data-urlencode 'query=sum(count_over_time({__name__=~"strom_.*"}[36500d]))' | grep -o '"[0-9]*"]' | tr -d '"]' || echo 0; }
-
-echo "Backup:        $file ($(du -h "$file" | cut -f1))"
-echo "Werte jetzt:   $(count)"
-if [ "${2:-}" = "--leeren" ]; then
-  read -r -p "ALLE Hofwatt-Messwerte löschen und durch das Backup ersetzen? (ja/nein) " a
-  [ "$a" = "ja" ] || { echo "Abgebrochen."; exit 1; }
-  curl -fsS --get "$VM/api/v1/admin/tsdb/delete_series" --data-urlencode 'match[]={__name__=~"strom_.*"}' --data-urlencode "authKey=$(env_get VM_DELETE_KEY)"
-  echo "Gelöscht."
-else
-  read -r -p "Backup einspielen? (ja/nein) " a
-  [ "$a" = "ja" ] || { echo "Abgebrochen."; exit 1; }
-fi
-
-gunzip -c "$file" | curl -fsS -X POST --data-binary @- "$VM/api/v1/import/native"
-curl -fsS "$VM/internal/force_flush" >/dev/null 2>&1 || true
-sleep 2
-echo "Fertig. Werte jetzt: $(count)"
-echo "Hinweis: Die App zeigt die Daten sofort; ältere Zeiträume und die Akku-Seite erscheinen spätestens nach 10 Minuten."
+DATA=$(env_get HOFWATT_DATA); DATA=${DATA:-./data}
+backup_dir=$(realpath "$DATA/backup"); path=$(realpath "$file")
+case "$path" in
+  "$backup_dir"/*) ;;
+  *) echo "Die Datei muss unter $backup_dir liegen (dorthin kopieren und erneut aufrufen)."; exit 1 ;;
+esac
+SUDO=""; docker info >/dev/null 2>&1 || SUDO="sudo"
+if $SUDO docker compose version >/dev/null 2>&1; then COMPOSE="$SUDO docker compose"; else COMPOSE="$SUDO docker-compose"; fi
+exec $COMPOSE exec backup restore.sh "/backup/${path#"$backup_dir"/}" ${2:+"$2"}

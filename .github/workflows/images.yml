@@ -1,11 +1,13 @@
-# Baut die Images der App und des Backups und legt sie in die GitHub Container Registry (ghcr.io).
-# Die NAS lädt sie dann nur noch (./deploy.sh → docker compose pull), statt selbst zu bauen.
-# Tags: sha-<commit> für jeden Stand (zum Zurückrollen), latest für den neuesten Stand auf main.
+# Baut die Images von App, Backup, Mosquitto und Telegraf (je mit eigener Konfiguration) und legt sie in die
+# GitHub Container Registry (ghcr.io). Die NAS lädt sie nur noch (Container Manager oder ./deploy.sh), statt selbst zu bauen.
+# Tags: sha-<commit> für jeden Stand (zum Zurückrollen), latest für den neuesten Stand auf main,
+# bei einem Git-Tag (Release, z. B. 0.9) zusätzlich der Tag-Name.
 name: Images
 
 on:
   push:
     branches: [main, "claude/**"]
+    tags: ["*"]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r app/requirements.txt pytest
+      - run: pip install -r app/requirements.txt pytest pyyaml
       - run: python -m pytest -q tests
         working-directory: app
 
@@ -29,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        image: [app, backup]
+        image: [app, backup, mosquitto, telegraf]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -45,6 +47,7 @@ jobs:
           tags: |
             type=sha,prefix=sha-,format=short
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=ref,event=tag
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.image }}

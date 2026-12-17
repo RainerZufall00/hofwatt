@@ -14,21 +14,16 @@ Diese Anleitung gilt, wenn
 
 | Was ist passiert? | Was ist zu tun? | Abschnitt |
 |---|---|---|
-| Der Faktor war von Anfang an falsch (z. B. 50 statt 40, oder das Display zeigt schon echte Werte) | nur `HOFWATT_FAKTOR_Zx` in der `.env` ändern | [1](#1-faktor-war-falsch-eingetragen) |
+| Der Faktor war von Anfang an falsch (z. B. 50 statt 40, oder das Display zeigt schon echte Werte) | nur `HOFWATT_FAKTOR_Zx` in der Projekt-Konfiguration ändern | [1](#1-faktor-war-falsch-eingetragen) |
 | Neuer Zähler eingebaut, Wandler bleiben | Tausch in der App eintragen (alte + neue Stände) | [2](#2-zählertausch) |
-| Neue Wandler, Zähler bleibt | neuen Faktor in der `.env` **und** Tausch in der App (alter Faktor + Stände) | [3](#3-wandlertausch-neuer-faktor-ab-einem-tag) |
-| Neuer Zähler **und** neue Wandler | neuen Faktor in der `.env` **und** Tausch in der App (alter Faktor + alte + neue Stände) | [4](#4-zähler-und-wandler-gleichzeitig) |
+| Neue Wandler, Zähler bleibt | neuen Faktor in der Projekt-Konfiguration **und** Tausch in der App (alter Faktor + Stände) | [3](#3-wandlertausch-neuer-faktor-ab-einem-tag) |
+| Neuer Zähler **und** neue Wandler | neuen Faktor in der Projekt-Konfiguration **und** Tausch in der App (alter Faktor + alte + neue Stände) | [4](#4-zähler-und-wandler-gleichzeitig) |
 
 Es gibt zwei Stellen:
 
-- **Der Tausch** wird in der App eingetragen: ganz unten auf **Einstellungen** tippen, PIN eingeben (steht als `HOFWATT_EINSTELLUNGEN_PIN` in der `.env`), **Bearbeiten**, Abschnitt **„Zähler- und Wandlertausch“** → **+ Tausch eintragen** → **Speichern**. Das wirkt sofort, ohne Neustart.
-- **Der aktuelle Wandlerfaktor** steht in der Datei `.env` auf der NAS, weil auch Telegraf ihn braucht:
-
-  ```bash
-  cd /volume1/docker/hofwatt && vi .env
-  ```
-
-  (`i` zum Schreiben, `Esc` und dann `:wq` zum Speichern und Beenden.) Danach `./deploy.sh`.
+- **Der Tausch** wird in der App eingetragen: ganz unten auf **Einstellungen** tippen, PIN eingeben (`HOFWATT_EINSTELLUNGEN_PIN` in der Projekt-Konfiguration), **Bearbeiten**, Abschnitt **„Zähler- und Wandlertausch“** → **+ Tausch eintragen** → **Speichern**. Das wirkt sofort, ohne Neustart.
+- **Der aktuelle Wandlerfaktor** steht in der Projekt-Konfiguration auf der NAS, weil auch Telegraf ihn braucht. Ändern: **Container Manager → Projekt → hofwatt → Stoppen → Registerkarte „YAML-Konfiguration“ → Bearbeiten**, im Block EINSTELLUNGEN den Wert ändern (z. B. `HOFWATT_FAKTOR_Z2: "40"`), **Speichern**, Projekt neu **erstellen** bzw. starten.
+  (Bei der Installation per SSH: Wert in der `.env` ändern, dann `./deploy.sh`.)
 
 Die App zeigt unter **Einstellungen → Technik** an, welcher Faktor gerade gilt.
 
@@ -40,11 +35,11 @@ Die App zeigt unter **Einstellungen → Technik** an, welcher Faktor gerade gilt
 
 **Zu tun:**
 
-1. In der `.env` den Faktor korrigieren, z. B.:
+1. In der Projekt-Konfiguration den Faktor korrigieren (siehe oben), z. B.:
    ```
-   HOFWATT_FAKTOR_Z2=40
+   HOFWATT_FAKTOR_Z2: "40"
    ```
-2. `./deploy.sh`
+2. Speichern und das Projekt neu erstellen.
 
 Die App rechnet danach **alle** Daten mit dem neuen Faktor, auch die alten. In der App ist dafür nichts einzutragen.
 
@@ -68,7 +63,7 @@ Notieren oder fotografieren (meist steht es auch im Wechselprotokoll des Messste
 1. Hichi-Kopf auf die optische Schnittstelle des neuen Zählers setzen.
 2. **PIN** für den neuen Zähler beim Messstellenbetreiber anfragen und eingeben (Taschenlampe). Ohne PIN fehlt die Leistung und die Stände sind gerundet.
 3. In der Tasmota-Weboberfläche prüfen: Bezug und Einspeisung müssen dem Display entsprechen. Ist der neue Zähler ein anderer Typ, ggf. das Script anpassen (siehe [tasmota/README.md](tasmota/README.md)).
-4. **Vorzeichen der Leistung** erneut prüfen (bei Einspeisung negativ). Ist es umgekehrt: `HOFWATT_LEISTUNG_INVERTIERT` in der `.env` anpassen und `./deploy.sh`.
+4. **Vorzeichen der Leistung** erneut prüfen (bei Einspeisung negativ). Ist es umgekehrt: `HOFWATT_LEISTUNG_INVERTIERT` in der Projekt-Konfiguration anpassen und das Projekt neu erstellen.
 
 ### In der App eintragen
 
@@ -104,7 +99,7 @@ Der Zähler bleibt, nur die Stromwandler und damit der Faktor ändern sich.
    - **Wandlerfaktor vor dem Tausch**, z. B. 50
 
    → **Speichern**
-2. **In der `.env`** den **neuen** Faktor eintragen, z. B. `HOFWATT_FAKTOR_Z2=40`, dann `./deploy.sh`.
+2. **In der Projekt-Konfiguration** den **neuen** Faktor eintragen, z. B. `HOFWATT_FAKTOR_Z2: "40"`, dann das Projekt neu erstellen.
 
 Die Reihenfolge ist egal. Bis beides erledigt ist, können die Werte seit dem Tausch kurz falsch aussehen; danach stimmt alles rückwirkend.
 
@@ -112,7 +107,7 @@ Die Reihenfolge ist egal. Bis beides erledigt ist, können die Werte seit dem Ta
 
 ## 4. Zähler und Wandler gleichzeitig
 
-Wie Abschnitt 2, aber bei „Was wurde getauscht?“ **Zähler- und Wandlertausch** wählen: Dann fragt die App die Stände des alten und des neuen Zählers **und** den Wandlerfaktor vor dem Tausch ab. Zusätzlich den neuen Faktor in der `.env` eintragen und `./deploy.sh`.
+Wie Abschnitt 2, aber bei „Was wurde getauscht?“ **Zähler- und Wandlertausch** wählen: Dann fragt die App die Stände des alten und des neuen Zählers **und** den Wandlerfaktor vor dem Tausch ab. Zusätzlich den neuen Faktor in der Projekt-Konfiguration eintragen und das Projekt neu erstellen.
 
 ---
 
@@ -126,7 +121,7 @@ Ein falsch eingetragener Tausch lässt sich jederzeit korrigieren: Werte im Eint
 
 ## Danach prüfen
 
-- [ ] Die App hat „Gespeichert ✓“ gemeldet (und, falls der Faktor geändert wurde, `./deploy.sh` endet mit „✓ Hofwatt läuft“).
+- [ ] Die App hat „Gespeichert ✓“ gemeldet (und, falls der Faktor geändert wurde, laufen nach dem Neu-Erstellen alle fünf Container und unter Einstellungen → Technik steht der neue Faktor).
 - [ ] In der App ist **kein** gelber Hinweis „Die neuen Werte von Zähler … passen nicht zum bisherigen Zählerstand“ zu sehen. Nach dem Speichern wird sofort neu geprüft, sonst alle 10 Minuten. Die Übersicht ggf. neu öffnen.
 - [ ] Unter **Zählerstände** steht der Display-Wert des neuen Zählers und der richtige Faktor.
 - [ ] Die **Tagesansicht** des Tauschtags sieht normal aus. Die Stunde des Tauschs trägt evtl. ein „≈“, weil dort kurz kein Zähler eingebaut war.
@@ -138,15 +133,11 @@ Ein falsch eingetragener Tausch lässt sich jederzeit korrigieren: Werte im Eint
 
 **Die App speichert nicht und markiert Felder rot.** Oben steht, was fehlt, z. B. „Zählertausch 1 › alter Zähler › Einspeisung: fehlt“ oder „Zeitpunkt: liegt in der Zukunft“. Zahlen dürfen mit Komma oder Punkt eingegeben werden.
 
-**„Die PIN stimmt nicht“ / „Zu viele falsche PINs“.** Die PIN steht in der `.env` auf der NAS (`HOFWATT_EINSTELLUNGEN_PIN`). Nach 10 Fehlversuchen ist das Speichern 10 Minuten gesperrt.
+**„Die PIN stimmt nicht“ / „Zu viele falsche PINs“.** Die PIN steht in der Projekt-Konfiguration auf der NAS (`HOFWATT_EINSTELLUNGEN_PIN`). Nach 10 Fehlversuchen ist das Speichern 10 Minuten gesperrt.
 
-**`./deploy.sh` meldet „App oder Datenbank antworten nicht“.** Die Ursache steht im Log:
+**Die App startet nach der Änderung nicht (Container startet immer wieder neu).** Die Ursache steht im Protokoll: Container Manager → Container → `hofwatt-app-1` → Protokoll.
 
-```bash
-sudo docker compose logs --tail 20 app
-```
-
-Meist ist ein Wert in der `.env` keine Zahl (z. B. `HOFWATT_FAKTOR_Z2=40,0` statt `40`) oder die Einstellungsdatei wurde von Hand bearbeitet und ist fehlerhaft. Dann die vorige Fassung zurückholen: `cp hofwatt-data/app/einstellungen.bak hofwatt-data/app/einstellungen.json` (oder eine aus `hofwatt-data/backup/voll/`, siehe README → Wiederherstellen).
+Meist ist ein Wert keine Zahl (z. B. `HOFWATT_FAKTOR_Z2: "40,0"` statt `"40"`) oder die Einstellungsdatei wurde von Hand bearbeitet und ist fehlerhaft. Dann in der File Station die vorige Fassung zurückholen: `hofwatt-data/app/einstellungen.bak` nach `einstellungen.json` kopieren (oder eine aus `hofwatt-data/backup/voll/`, siehe README → Wiederherstellen).
 
 **Der gelbe Hinweis bleibt.** Dann passt der Eintrag nicht zu den Messwerten:
 
@@ -154,7 +145,7 @@ Meist ist ein Wert in der `.env` keine Zahl (z. B. `HOFWATT_FAKTOR_Z2=40,0` stat
 - Sind die Stände des alten und des neuen Zählers richtig herum und **ohne** Faktor eingetragen?
 - Ist der richtige Zähler ausgewählt?
 
-**Werte sehen nach dem Faktorwechsel um einen festen Faktor falsch aus.** Dann ist der Faktor vertauscht: In der `.env` (`HOFWATT_FAKTOR_Zx`) muss der **neue**, im Tausch in der App („Wandlerfaktor vor dem Tausch“) der **alte** stehen.
+**Werte sehen nach dem Faktorwechsel um einen festen Faktor falsch aus.** Dann ist der Faktor vertauscht: In der Projekt-Konfiguration (`HOFWATT_FAKTOR_Zx`) muss der **neue**, im Tausch in der App („Wandlerfaktor vor dem Tausch“) der **alte** stehen.
 
 ---
 

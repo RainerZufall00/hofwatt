@@ -1,8 +1,8 @@
-# Hofwatt – alle Dienste. Start auf der NAS über ./deploy.sh, lokal mit:
-#   docker compose --profile dev up -d --build
-# App und Backup baut GitHub (.github/workflows/images.yml) und legt sie in ghcr.io ab; deploy.sh lädt sie
-# (HOFWATT_TAG = Stand des Codes) und baut nur selbst, wenn es sie nicht laden kann.
-# Einstellungen stehen in .env (Vorlage: .env.example).
+# Hofwatt – alle Dienste, Einstellungen in .env (Vorlage: .env.example). Für Entwicklung und die Installation per SSH
+# mit ./deploy.sh; lokal: docker compose --profile dev up -d --build
+# Für den Synology Container Manager gibt es synology/docker-compose.yml (ohne .env, zum Einfügen).
+# Die Images von App, Backup, Mosquitto und Telegraf baut GitHub (.github/workflows/images.yml) und legt sie in ghcr.io ab;
+# deploy.sh lädt sie (HOFWATT_TAG = Stand des Codes) und baut nur selbst, wenn es sie nicht laden kann.
 name: hofwatt
 
 x-common: &common
@@ -14,28 +14,21 @@ x-common: &common
 services:
   mosquitto:
     <<: *common
-    image: eclipse-mosquitto:2.0.20
+    build: ./mosquitto  # eclipse-mosquitto + mosquitto.conf + start.sh (Passwortdatei aus MQTT_USER/MQTT_PASSWORD)
+    image: ghcr.io/rainerzufall00/hofwatt-mosquitto:${HOFWATT_TAG:-latest}
     environment:
       TZ: Europe/Berlin
       MQTT_USER: ${MQTT_USER:?MQTT_USER fehlt in .env}
       MQTT_PASSWORD: ${MQTT_PASSWORD:?MQTT_PASSWORD fehlt in .env}
-    # Passwortdatei bei jedem Start aus der .env erzeugen
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - >-
-        mosquitto_passwd -c -b /mosquitto/passwd "$$MQTT_USER" "$$MQTT_PASSWORD" &&
-        chown -R mosquitto:mosquitto /mosquitto/data &&
-        chown mosquitto:mosquitto /mosquitto/passwd && chmod 0600 /mosquitto/passwd &&
-        exec /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf
     ports:
       - "${MQTT_PORT:-1883}:1883"
     volumes:
-      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ${HOFWATT_DATA:-./data}/mosquitto:/mosquitto/data
 
   telegraf:
     <<: *common
-    image: telegraf:1.32.3
+    build: ./telegraf  # telegraf + telegraf.conf
+    image: ghcr.io/rainerzufall00/hofwatt-telegraf:${HOFWATT_TAG:-latest}
     environment:
       TZ: Europe/Berlin
       MQTT_USER: ${MQTT_USER}
@@ -43,8 +36,6 @@ services:
       HOFWATT_FAKTOR_Z1: ${HOFWATT_FAKTOR_Z1:-50}
       HOFWATT_FAKTOR_Z2: ${HOFWATT_FAKTOR_Z2:-50}
       HOFWATT_LEISTUNG_INVERTIERT: ${HOFWATT_LEISTUNG_INVERTIERT:-}
-    volumes:
-      - ./telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
     depends_on: [mosquitto, victoriametrics]
 
   victoriametrics:
@@ -73,6 +64,7 @@ services:
       VM_URL: http://victoriametrics:8428
       BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY:-14}
       BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY:-12}
+      VM_DELETE_KEY: ${VM_DELETE_KEY:-}  # nur für restore.sh --leeren
     volumes:
       - ${HOFWATT_DATA:-./data}/backup:/backup
       - ${HOFWATT_DATA:-./data}/app:/appdata:ro  # Einstellungen der App mitsichern

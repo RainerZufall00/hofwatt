@@ -1,7 +1,7 @@
 """Auswertungen für die Oberfläche – Mengen immer als Differenz bereinigter Zählerstände.
 
 Gelesen werden die Rohwerte (Display) der Zähler; Wandlerfaktor und Zähler-/Wandlertausch rechnet die App selbst ein
-(config.Calibration). So wirkt eine Korrektur des Faktors in der .env – oder ein nachträglich eingetragener Tausch –
+(config.Calibration). So wirkt eine Korrektur des Faktors in der Docker-Konfiguration – oder ein nachträglich eingetragener Tausch –
 auch rückwirkend auf alle gespeicherten Daten.
 """
 

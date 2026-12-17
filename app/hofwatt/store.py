@@ -2,7 +2,7 @@
 
 Gespeichert als JSON im Datenordner (HOFWATT_EINSTELLUNGEN, im Container /data/einstellungen.json), gesichert vom
 nächtlichen Backup. Fehlt die Datei, gelten die Vorgaben unten. Wandlerfaktor, Vorzeichen, Ports und Passwörter bleiben
-in der .env, weil Telegraf sie braucht.
+in der Docker-Konfiguration, weil Telegraf sie braucht.
 """
 
 import json

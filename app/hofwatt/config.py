@@ -1,4 +1,4 @@
-"""Einstellungen: feste Technik aus Umgebungsvariablen (.env), alles Übrige aus der Datei der Einstellungsseite (store)."""
+"""Einstellungen: feste Technik aus Umgebungsvariablen (Docker-Konfiguration), alles Übrige aus der Datei der Einstellungsseite (store)."""
 
 import os
 from bisect import bisect_right
@@ -93,7 +93,16 @@ def _number(env, name: str, default: str) -> float:
     try:
         return float(env.get(name) or default)
     except ValueError:
-        raise ConfigError(f"{name} in der .env ist keine Zahl: {env.get(name)!r}") from None
+        raise ConfigError(f"{name} in der Docker-Konfiguration ist keine Zahl: {env.get(name)!r}") from None
+
+
+PLACEHOLDER = "bitte-aendern"
+
+
+def _pin(env) -> str:
+    """Die Vorlage ist öffentlich: Steht dort noch der Platzhalter, gilt die PIN als nicht gesetzt (nur ansehen)."""
+    pin = env.get("HOFWATT_EINSTELLUNGEN_PIN", "").strip()
+    return "" if pin.lower().startswith(PLACEHOLDER) else pin
 
 
 def load_settings(env=os.environ, editable: Einstellungen | None = None) -> Settings:
@@ -116,13 +125,13 @@ def load_settings(env=os.environ, editable: Einstellungen | None = None) -> Sett
         calibrations={},
         editable=editable,
         settings_path=path,
-        pin=env.get("HOFWATT_EINSTELLUNGEN_PIN", "").strip(),
+        pin=_pin(env),
     )
     return with_editable(fixed, editable)
 
 
 def with_editable(settings: Settings, editable: Einstellungen) -> Settings:
-    """Gleiche Technik (.env), neue Einstellungen – Kalibrierung neu berechnet."""
+    """Gleiche Technik (Docker-Konfiguration), neue Einstellungen – Kalibrierung neu berechnet."""
     changes = _changes(editable)
     calibrations = {
         (z, m): _calibration(settings.factors[z], [ch for ch in changes if ch.zaehler == z], m) for z in METERS for m in COUNTERS

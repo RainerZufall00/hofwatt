@@ -453,6 +453,11 @@ def test_settings_api_without_pin_is_read_only(api, monkeypatch):
     assert r.status_code == 403 and "HOFWATT_EINSTELLUNGEN_PIN" in r.json()["detail"]
 
 
+def test_placeholder_pin_counts_as_unset():
+    assert load_settings({"HOFWATT_EINSTELLUNGEN_PIN": "bitte-aendern"}, store.Einstellungen()).pin == ""
+    assert load_settings({"HOFWATT_EINSTELLUNGEN_PIN": " 482913 "}, store.Einstellungen()).pin == "482913"
+
+
 # ---------- Auffälligkeiten (Wechselrichter-Ausfall, Grundlast) ----------
 
 import math  # noqa: E402
