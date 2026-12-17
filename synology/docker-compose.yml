@@ -1,0 +1,106 @@
+# Hofwatt – zum Einfügen in den Synology Container Manager
+# (Container Manager → Projekt → Erstellen → Quelle „docker-compose.yml erstellen“).
+#
+# Vorher in der File Station anlegen:
+#   /volume1/docker/hofwatt         (Projektordner, bleibt leer)
+#   /volume1/docker/hofwatt-data    mit den Unterordnern victoriametrics, mosquitto, app, backup
+#
+# Anzupassen ist nur der Block EINSTELLUNGEN direkt hierunter, alles andere bleibt, wie es ist.
+# Anleitung: https://github.com/RainerZufall00/hofwatt#einrichtung-auf-der-synology
+
+x-einstellungen: &einstellungen
+  # ───────────────────────────── EINSTELLUNGEN ─────────────────────────────
+  # Passwort für die Leseköpfe (in Tasmota dasselbe eintragen). Pflicht: eigenes Passwort,
+  # sonst startet der MQTT-Broker nicht. Am besten nur Buchstaben und Ziffern.
+  MQTT_USER: hofwatt
+  MQTT_PASSWORD: bitte-aendern
+
+  # PIN für die Seite „Einstellungen“ in der App (z. B. 6 Ziffern). Solange hier
+  # „bitte-aendern“ steht, kann man die Einstellungen nur ansehen.
+  HOFWATT_EINSTELLUNGEN_PIN: bitte-aendern
+
+  # Wandlerfaktor je Zähler (z. B. Wandler 250/5 A → 50; ohne Wandler 1).
+  # Eine Korrektur wirkt rückwirkend auf alle Daten (siehe ZAEHLERWECHSEL.md).
+  HOFWATT_FAKTOR_Z1: "50"
+  HOFWATT_FAKTOR_Z2: "50"
+
+  # Zähler, deren Leistung mit umgekehrtem Vorzeichen kommt, z. B. "z2" oder "z1,z2".
+  # Richtig ist: bei Sonne Einspeisung (negativ). Erst beim ersten Test prüfen.
+  HOFWATT_LEISTUNG_INVERTIERT: ""
+
+  # Schlüssel zum Löschen in der Datenbank (nur beim Wiederherstellen eines Backups nötig).
+  # Beliebige lange Zeichenfolge aus Buchstaben und Ziffern, z. B. 30 Zeichen.
+  VM_DELETE_KEY: &loeschschluessel bitte-aendern-lange-zeichenfolge
+
+  # Selten nötig: größte mögliche Leistung in kW (größere Sprünge gelten als Lesefehler)
+  # und wie viele tägliche bzw. monatliche Backups aufgehoben werden.
+  HOFWATT_MAX_KW: "200"
+  BACKUP_KEEP_DAILY: "14"
+  BACKUP_KEEP_MONTHLY: "12"
+  # ─────────────────────── Ende der EINSTELLUNGEN ──────────────────────────
+
+  TZ: Europe/Berlin
+  VM_URL: http://victoriametrics:8428
+  HOFWATT_EINSTELLUNGEN: /data/einstellungen.json
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+# Version: „latest“ ist immer der neueste Stand. Zum Zurückrollen bei allen vier hofwatt-Images
+# „latest“ durch einen älteren Stand ersetzen, z. B. „sha-a5585f9“ (Liste: GitHub → Packages).
+# Ports: Die linke Zahl ist der Port auf der NAS. Ist er belegt (z. B. 1883 durch Home Assistant), nur die linke ändern.
+services:
+  mosquitto:
+    <<: *common
+    image: ghcr.io/rainerzufall00/hofwatt-mosquitto:latest
+    environment: *einstellungen
+    ports:
+      - "1883:1883"
+    volumes:
+      - /volume1/docker/hofwatt-data/mosquitto:/mosquitto/data
+
+  telegraf:
+    <<: *common
+    image: ghcr.io/rainerzufall00/hofwatt-telegraf:latest
+    environment: *einstellungen
+    depends_on: [mosquitto, victoriametrics]
+
+  victoriametrics:
+    <<: *common
+    image: victoriametrics/victoria-metrics:v1.106.1
+    environment:
+      TZ: Europe/Berlin
+      deleteAuthKey: *loeschschluessel
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=100y
+      - -httpListenAddr=:8428
+      - -search.latencyOffset=5s
+      - -dedup.minScrapeInterval=1ms
+      - -envflag.enable  # liest deleteAuthKey aus der Umgebung
+    ports:
+      - "8428:8428"
+    volumes:
+      - /volume1/docker/hofwatt-data/victoriametrics:/storage
+
+  backup:
+    <<: *common
+    image: ghcr.io/rainerzufall00/hofwatt-backup:latest
+    environment: *einstellungen
+    volumes:
+      - /volume1/docker/hofwatt-data/backup:/backup
+      - /volume1/docker/hofwatt-data/app:/appdata:ro
+    depends_on: [victoriametrics]
+
+  app:
+    <<: *common
+    image: ghcr.io/rainerzufall00/hofwatt-app:latest
+    environment: *einstellungen
+    ports:
+      - "8080:8080"
+    volumes:
+      - /volume1/docker/hofwatt-data/app:/data
+    depends_on: [victoriametrics]

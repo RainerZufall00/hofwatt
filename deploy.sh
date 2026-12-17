@@ -57,14 +57,15 @@ say "Images laden"
 TAG="sha-$(git rev-parse HEAD | cut -c1-7)"
 sed -i '/^HOFWATT_TAG=/d' .env
 echo "HOFWATT_TAG=$TAG" >> .env
-$COMPOSE pull --quiet mosquitto telegraf victoriametrics
-$COMPOSE pull --quiet app backup 2>/dev/null || true
-if $SUDO docker image inspect "ghcr.io/rainerzufall00/hofwatt-app:$TAG" "ghcr.io/rainerzufall00/hofwatt-backup:$TAG" >/dev/null 2>&1; then
+OWN="app backup mosquitto telegraf"
+$COMPOSE pull --quiet victoriametrics
+$COMPOSE pull --quiet $OWN 2>/dev/null || true
+if $SUDO docker image inspect $(for i in $OWN; do echo "ghcr.io/rainerzufall00/hofwatt-$i:$TAG"; done) >/dev/null 2>&1; then
   echo "Fertige Images geladen ($TAG)."
 else
   echo "Fertige Images für $TAG nicht verfügbar – baue auf der NAS (dauert einige Minuten)."
-  echo "  (Zugriff auf ghcr.io einrichten: README → Einrichtung, Schritt 7a. Direkt nach einem Push: GitHub baut noch.)"
-  $COMPOSE build --pull app backup
+  echo "  (Images bei GitHub nicht öffentlich oder direkt nach einem Push noch im Bau – siehe README → „Wenn etwas nicht stimmt“.)"
+  $COMPOSE build --pull $OWN
 fi
 
 say "Dienste starten"
@@ -81,7 +82,7 @@ $COMPOSE ps
 
 say "Alte Images aufräumen"
 $SUDO docker image prune -f >/dev/null
-$SUDO docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^ghcr.io/rainerzufall00/hofwatt-(app|backup):' | grep -v ":$TAG\$" | xargs -r $SUDO docker rmi >/dev/null 2>&1 || true
+$SUDO docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^ghcr.io/rainerzufall00/hofwatt-(app|backup|mosquitto|telegraf):' | grep -v ":$TAG\$" | xargs -r $SUDO docker rmi >/dev/null 2>&1 || true
 
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 printf '\n\033[32m✓ Hofwatt läuft: http://%s:%s\033[0m\n' "${IP:-<NAS-IP>}" "$APP_PORT"

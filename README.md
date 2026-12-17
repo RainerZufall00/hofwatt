@@ -13,7 +13,8 @@ Hichi-Lesekopf Z2 ─┘                                                  └─
 | Ordner | Inhalt |
 |---|---|
 | `app/` | Web-App (Python/FastAPI + HTML/JS), Tests |
-| `telegraf/`, `mosquitto/` | Konfiguration der Datenkette |
+| `telegraf/`, `mosquitto/` | Konfiguration der Datenkette (landet im jeweiligen Image) |
+| `synology/docker-compose.yml` | Projekt-Datei zum Einfügen in den Synology Container Manager |
 | `tasmota/` | Scripts und Anleitung für die Leseköpfe |
 | `ZAEHLERWECHSEL.md` | Anleitung: Faktor ändern, Zähler- oder Wandlertausch |
 | `TEST-CHECKLISTE.md` | Was bei der ersten Inbetriebnahme zu prüfen ist |
@@ -25,191 +26,72 @@ Hichi-Lesekopf Z2 ─┘                                                  └─
 
 ## Einrichtung auf der Synology
 
-Einmalig, dauert etwa 45 Minuten. Danach läuft alles Weitere über `./deploy.sh`. Was man dabei und in den ersten Wochen prüfen sollte, steht zum Abhaken in [TEST-CHECKLISTE.md](TEST-CHECKLISTE.md).
+Einmalig, dauert etwa 20 Minuten, alles in der DSM-Oberfläche (kein SSH nötig). Was man dabei und in den ersten Wochen prüfen sollte, steht zum Abhaken in [TEST-CHECKLISTE.md](TEST-CHECKLISTE.md).
 
 ### Was installiert wird
 
-Hofwatt besteht aus fünf Docker-Containern, die gemeinsam über `docker-compose.yml` gestartet werden:
+Hofwatt besteht aus fünf Docker-Containern, die als **Projekt im Container Manager** zusammen laufen. Alle Images werden fertig geladen, auf der NAS wird nichts gebaut:
 
 | Container | Aufgabe | Image | Port auf der NAS |
 |---|---|---|---|
-| `mosquitto` | MQTT-Broker, empfängt die Werte der Leseköpfe | wird geladen (`eclipse-mosquitto`) | `1883` |
-| `telegraf` | liest MQTT und schreibt in die Datenbank | wird geladen (`telegraf`) | – |
-| `victoriametrics` | Zeitreihendatenbank, hält alle Messwerte | wird geladen (`victoria-metrics`) | `8428` |
-| `app` | die Hofwatt-App | wird geladen (`ghcr.io/rainerzufall00/hofwatt-app`), von GitHub gebaut | `8080` |
-| `backup` | nächtliches Backup | wird geladen (`ghcr.io/rainerzufall00/hofwatt-backup`), von GitHub gebaut | – |
+| `mosquitto` | MQTT-Broker, empfängt die Werte der Leseköpfe | `ghcr.io/rainerzufall00/hofwatt-mosquitto` | `1883` |
+| `telegraf` | liest MQTT und schreibt in die Datenbank | `ghcr.io/rainerzufall00/hofwatt-telegraf` | – |
+| `victoriametrics` | Zeitreihendatenbank, hält alle Messwerte | `victoriametrics/victoria-metrics` | `8428` |
+| `app` | die Hofwatt-App | `ghcr.io/rainerzufall00/hofwatt-app` | `8080` |
+| `backup` | nächtliches Backup | `ghcr.io/rainerzufall00/hofwatt-backup` | – |
 
-Die Images von App und Backup baut GitHub bei jeder Änderung selbst (`.github/workflows/images.yml`, vorher laufen die Tests) und legt sie in der GitHub Container Registry (`ghcr.io`) ab. Die NAS lädt sie nur noch herunter. Klappt das nicht, baut `deploy.sh` sie als Rückfall auf der NAS.
+Die vier `hofwatt-*`-Images baut GitHub bei jeder Änderung selbst (`.github/workflows/images.yml`, vorher laufen die Tests), mit der Konfiguration schon darin. Deshalb braucht das Projekt auf der NAS nur eine einzige Datei: [`synology/docker-compose.yml`](synology/docker-compose.yml).
 
 Programm und Daten liegen getrennt:
 
-- `/volume1/docker/hofwatt` – das Git-Repo mit Code und `.env`. Kann jederzeit neu geklont werden.
+- `/volume1/docker/hofwatt` – der Projektordner, enthält nur die `docker-compose.yml`.
 - `/volume1/docker/hofwatt-data` – alle Daten: `victoriametrics/` (Datenbank), `mosquitto/`, `app/` (Einstellungen der App), `backup/`. **Das ist der wertvolle Teil.**
 
-### 1. Voraussetzungen im DSM
+### 1. Voraussetzungen
 
-1. **DSM 7.2 oder neuer.**
-2. **Paket-Zentrum:** **Container Manager** installieren (bringt Docker und Docker Compose mit) und **Git Server** (liefert den Befehl `git`).
-3. **Systemsteuerung → Terminal & SNMP:** **SSH-Dienst aktivieren**. Anmelden muss sich ein Benutzer der Gruppe `administrators`, denn Docker braucht `sudo`.
-4. **Systemsteuerung → Benutzer und Gruppe → Erweitert:** **Benutzer-Home-Dienst aktivieren**. Sonst hat der Benutzer kein Home-Verzeichnis, und der Schlüssel für GitHub (Schritt 3) lässt sich nicht anlegen.
-5. **Feste IP für die NAS:** im Router (z. B. Fritzbox → Heimnetz → Netzwerk → Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“). Die Leseköpfe senden an diese Adresse.
-6. **File Station:** Im freigegebenen Ordner `docker` zwei Ordner anlegen: `hofwatt` und `hofwatt-data`. (Fehlt der Ordner `docker`, legt ihn der Container Manager beim ersten Start an, oder unter Systemsteuerung → Freigegebener Ordner selbst anlegen.)
+1. **DSM 7.2 oder neuer**, im **Paket-Zentrum** den **Container Manager** installieren.
+2. **Feste IP für die NAS:** im Router (z. B. Fritzbox → Heimnetz → Netzwerk → Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“). Die Leseköpfe senden an diese Adresse.
+3. **Ports:** Hofwatt braucht 8080 (App), 8428 (Datenbank) und 1883 (MQTT). Läuft auf der NAS schon ein anderer MQTT-Broker (z. B. von Home Assistant) oder etwas auf 8080, in Schritt 3 nur die **linke** Zahl ändern (z. B. `"1884:1883"`) und den Port später auch in Tasmota eintragen.
 
-### 2. Per SSH anmelden
+### 2. Ordner anlegen
 
-Am PC ein Terminal öffnen (Windows: PowerShell, Mac: Terminal):
-
-```bash
-ssh <benutzer>@<NAS-IP>
-```
-
-Alle folgenden Befehle laufen auf der NAS. Fragt `sudo` nach einem Passwort, ist es das DSM-Passwort des Benutzers.
-
-Kurzer Test, ob Docker und Git da sind:
-
-```bash
-sudo docker compose version && git --version
-```
-
-Beides muss eine Versionsnummer ausgeben. (Bei älteren Versionen heißt der Befehl `docker-compose` mit Bindestrich – `deploy.sh` kommt mit beidem zurecht.)
-
-### 3. Zugriff auf das GitHub-Repo (Deploy-Key)
-
-Das Repo ist privat. Die NAS bekommt einen eigenen Schlüssel, der nur lesen darf:
-
-```bash
-mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -t ed25519 -f ~/.ssh/hofwatt_deploy -N "" -C "hofwatt-nas"
-```
-
-```bash
-printf 'Host github.com\n  IdentityFile ~/.ssh/hofwatt_deploy\n  IdentitiesOnly yes\n' >> ~/.ssh/config && chmod 600 ~/.ssh/config
-```
-
-```bash
-cat ~/.ssh/hofwatt_deploy.pub
-```
-
-Die ausgegebene Zeile (beginnt mit `ssh-ed25519`) bei GitHub eintragen: Repo → **Settings → Deploy keys → Add deploy key**, Titel z. B. „Synology“, Haken bei „Allow write access“ **nicht** setzen.
-
-Test (die Frage nach dem Fingerabdruck mit `yes` beantworten):
-
-```bash
-ssh -T git@github.com
-```
-
-Erwartet: „Hi RainerZufall00/hofwatt! You've successfully authenticated …“.
-
-### 4. Code holen
-
-```bash
-git clone git@github.com:RainerZufall00/hofwatt.git /volume1/docker/hofwatt
-```
-
-```bash
-cd /volume1/docker/hofwatt
-```
-
-### 5. `.env` anlegen
-
-Die `.env` enthält Passwörter und Technik-Einstellungen. Sie liegt nur auf der NAS und kommt nie ins Git.
-
-```bash
-cp .env.example .env && vi .env
-```
-
-(`vi`: `i` zum Schreiben, `Esc` und dann `:wq` + Enter zum Speichern und Beenden, `:q!` zum Abbrechen ohne Speichern.)
-
-Anpassen:
-
-- `MQTT_PASSWORD` – eigenes Passwort, **Pflicht** (brauchen auch die Leseköpfe). Ohne Änderung bricht `deploy.sh` ab.
-- `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` – Wandlerfaktoren (z. B. 250/5 A → 50). Unsicher? Erst einmal 50 lassen, später korrigieren – die App rechnet dann alle Daten neu ([ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)).
-- `HOFWATT_DATA` – bleibt `/volume1/docker/hofwatt-data`.
-- `VM_DELETE_KEY` und `HOFWATT_EINSTELLUNGEN_PIN` leer lassen, die legt `deploy.sh` an.
-
-### 6. Ports prüfen
-
-Hofwatt braucht auf der NAS die Ports 8080 (App), 8428 (Datenbank) und 1883 (MQTT). Prüfen, ob schon etwas darauf läuft:
-
-```bash
-sudo netstat -tlnp | grep -E ':(8080|8428|1883) '
-```
-
-Keine Ausgabe = alles frei. Sonst in der `.env` einen anderen Port wählen, z. B. `APP_PORT=8090`. **Häufig belegt:** 1883 durch einen MQTT-Broker von Home Assistant auf derselben NAS → `MQTT_PORT=1884` setzen und diesen Port dann auch in den Leseköpfen eintragen.
-
-### 7. Images laden und Container starten
-
-#### 7a. Einmalig: Zugriff auf die Images bei GitHub
-
-Das Repo ist privat, deshalb auch die Images. Die NAS braucht einmalig einen Lese-Schlüssel:
-
-1. Auf github.com: Profilbild → **Settings** → **Developer settings** → **Personal access tokens** → **Tokens (classic)** → **Generate new token (classic)**.
-2. Name z. B. `hofwatt-nas`, Ablauf nach Wunsch (bei „No expiration“ muss man nie wieder ran), als Recht **nur `read:packages`** anhaken. Token erzeugen und kopieren, er wird nur einmal angezeigt.
-   (Die neueren „Fine-grained tokens“ funktionieren mit `ghcr.io` nicht, es muss ein klassischer sein.)
-3. Auf der NAS anmelden (Token statt `ghp_…` einsetzen):
-
-```bash
-echo ghp_DEINTOKEN | sudo docker login ghcr.io -u RainerZufall00 --password-stdin
-```
-
-Erwartet: `Login Succeeded`. Docker merkt sich die Anmeldung dauerhaft, auch nach einem Neustart der NAS. Der Token kann nur Images lesen, nichts ändern.
-
-Ohne diesen Schritt läuft trotzdem alles: `deploy.sh` meldet dann „nicht verfügbar – baue auf der NAS“ und baut die Images selbst (dauert einige Minuten länger).
-
-#### 7b. Starten
-
-```bash
-./deploy.sh
-```
-
-Das Skript erledigt alles:
-
-1. prüft die `.env`, erzeugt Löschschlüssel und PIN (die PIN wird angezeigt)
-2. holt den neuesten Stand von GitHub (Branch `main`)
-3. legt die Datenordner in `hofwatt-data` an
-4. lädt alle Images (`docker compose pull`). App und Backup kommen genau in der Version, die zum geholten Stand passt: `deploy.sh` trägt dafür `HOFWATT_TAG=sha-…` in die `.env` ein. Gibt es die Images (noch) nicht, baut es sie auf der NAS
-5. erstellt und startet alle fünf Container (`docker compose up -d`)
-6. wartet, bis App und Datenbank antworten, und zeigt den Status
-7. räumt alte Images auf
-
-Der erste Lauf dauert 2–5 Minuten (Images laden), spätere Läufe meist unter einer Minute.
-
-**Wann gibt es die Images?** Nach jeder Änderung auf `main` braucht GitHub etwa 2 Minuten. Ob es fertig ist, steht im Repo unter **Actions** (grüner Haken bei „Images bauen“). Wer `./deploy.sh` direkt nach einer Änderung startet, bekommt evtl. den Rückfall „baue auf der NAS“; das ist kein Fehler. Am Ende steht:
+In der **File Station** im freigegebenen Ordner `docker` anlegen (fehlt `docker`, unter Systemsteuerung → Freigegebener Ordner erstellen):
 
 ```
-✓ Hofwatt läuft: http://192.168.x.y:8080
-  Einstellungen: http://192.168.x.y:8080/#einstellungen (PIN: HOFWATT_EINSTELLUNGEN_PIN in der .env)
+docker/hofwatt
+docker/hofwatt-data
+docker/hofwatt-data/victoriametrics
+docker/hofwatt-data/mosquitto
+docker/hofwatt-data/app
+docker/hofwatt-data/backup
 ```
 
-<details>
-<summary>Dasselbe von Hand (ohne <code>deploy.sh</code>)</summary>
+### 3. Projekt im Container Manager anlegen
 
-Nur zum Verständnis oder zur Fehlersuche – im Alltag immer `./deploy.sh` nehmen.
+1. **Container Manager → Projekt → Erstellen**
+2. **Projektname:** `hofwatt` · **Pfad:** `/docker/hofwatt` · **Quelle:** „docker-compose.yml erstellen“
+3. In das Textfeld den kompletten Inhalt von [`synology/docker-compose.yml`](synology/docker-compose.yml) kopieren (Rohfassung zum Kopieren: <https://raw.githubusercontent.com/RainerZufall00/hofwatt/main/synology/docker-compose.yml>).
+4. Oben im Block **EINSTELLUNGEN** anpassen:
+   - `MQTT_PASSWORD` – eigenes Passwort, **Pflicht** (brauchen auch die Leseköpfe). Bleibt `bitte-aendern` stehen, startet der MQTT-Broker nicht.
+   - `HOFWATT_EINSTELLUNGEN_PIN` – eigene PIN, z. B. 6 Ziffern. Mit `bitte-aendern` lassen sich die Einstellungen in der App nur ansehen.
+   - `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` – Wandlerfaktoren (z. B. 250/5 A → 50). Unsicher? Erst einmal 50 lassen, später korrigieren – die App rechnet dann alle Daten neu ([ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)).
+   - `VM_DELETE_KEY` – eine beliebige lange Zeichenfolge (Buchstaben und Ziffern), schützt die Datenbank vor dem Löschen.
+   - Liegen die Daten nicht unter `/volume1/docker/hofwatt-data`, die Pfade unten bei `volumes:` anpassen.
+5. **Weiter** → „Web-Portal über Web Station einrichten“ **nicht** anhaken → **Weiter** → Haken bei „Projekt nach Erstellung starten“ → **Fertig**.
 
-```bash
-cd /volume1/docker/hofwatt
-mkdir -p /volume1/docker/hofwatt-data/victoriametrics /volume1/docker/hofwatt-data/mosquitto /volume1/docker/hofwatt-data/backup /volume1/docker/hofwatt-data/app
-git pull                         # neuesten Stand holen
-sudo docker compose pull         # alle Images laden (App und Backup in der Version HOFWATT_TAG aus der .env)
-sudo docker compose up -d        # Container erstellen und starten
-sudo docker compose ps           # Status
-```
+Der Container Manager lädt jetzt die Images (beim ersten Mal 2–5 Minuten) und startet alles. Die eingetragenen Werte stehen nur auf der NAS, nicht bei GitHub.
 
-`VM_DELETE_KEY` und `HOFWATT_EINSTELLUNGEN_PIN` müssen dann selbst in die `.env` eingetragen werden. Mit `HOFWATT_TAG=latest` kommt immer der neueste Stand von `main`; `deploy.sh` setzt stattdessen die genaue Version zum geholten Code. Ohne Zugriff auf `ghcr.io` statt `pull` die Images bauen: `sudo docker compose build --pull app backup`.
-</details>
+**Fehler „denied“ oder „unauthorized“ beim Laden:** Die Images bei GitHub sind nicht öffentlich. Auf github.com → Profil → **Packages** → jedes `hofwatt-*`-Paket → **Package settings** → **Change visibility** → **Public**.
 
-### 8. Prüfen, ob alles läuft
+### 4. Prüfen, ob alles läuft
 
-```bash
-sudo docker compose ps
-```
+**Container Manager → Projekt → hofwatt:** Alle fünf Container müssen „Wird ausgeführt“ zeigen. Dann im Browser `http://<NAS-IP>:8080` öffnen – ohne Leseköpfe steht dort „Noch keine Daten“, das ist richtig.
 
-Alle fünf Container müssen `Up` bzw. `running` zeigen, die App nach etwa 30 Sekunden zusätzlich `(healthy)`. Dann im Browser `http://<NAS-IP>:8080` öffnen – ohne Leseköpfe steht dort „Noch keine Daten“, das ist richtig.
-
-Die Container erscheinen auch im **Container Manager** unter „Container“. Dort bitte nichts bearbeiten oder löschen: Gesteuert wird Hofwatt nur über `./deploy.sh` und `docker compose` im Ordner `/volume1/docker/hofwatt`.
+Startet ein Container immer wieder neu: **Container → Container anklicken → Protokoll**. Dort steht die Ursache, z. B. beim MQTT-Broker „MQTT_PASSWORD … steht noch auf bitte-aendern“.
 
 **Firewall:** Ist in DSM die Firewall aktiv (Systemsteuerung → Sicherheit → Firewall), die Ports 8080 und 1883 für das Heimnetz freigeben, 8428 nur, wenn Grafana o. Ä. von einem anderen Gerät zugreifen soll.
 
-### 9. Einstellungen in der App
+### 5. Einstellungen in der App
 
 In der App ganz unten auf **Einstellungen** tippen (oder `http://<NAS-IP>:8080/#einstellungen`), PIN eingeben, **Bearbeiten**:
 
@@ -218,72 +100,73 @@ In der App ganz unten auf **Einstellungen** tippen (oder `http://<NAS-IP>:8080/#
 - **Vorgaben für den Akku-Rechner:** Akkupreis, Fixkosten, Wirkungsgrad, Alterung, Lebensdauer, laufende Kosten
 - **Zähler- und Wandlertausch:** siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)
 
-Gespeichert wird in `hofwatt-data/app/einstellungen.json`, die nächtlich mitgesichert wird. Änderungen wirken sofort, ohne Neustart. Wandlerfaktor, Vorzeichen der Leistung, Ports und Passwörter bleiben in der `.env` (die Seite zeigt sie unter „Technik“ nur an), weil auch Telegraf sie braucht. Die PIN steht in der `.env`:
+Gespeichert wird in `hofwatt-data/app/einstellungen.json`, die nächtlich mitgesichert wird. Änderungen wirken sofort, ohne Neustart. Wandlerfaktor, Vorzeichen der Leistung, Ports und Passwörter stehen in der Projekt-Konfiguration (die Seite zeigt sie unter „Technik“ nur an), weil auch Telegraf sie braucht.
 
-```bash
-grep PIN /volume1/docker/hofwatt/.env
-```
+### 6. Leseköpfe einrichten
 
-### 10. Leseköpfe einrichten
+Siehe [tasmota/README.md](tasmota/README.md): MQTT-Server = IP der NAS, Port 1883, Benutzer `hofwatt` und das `MQTT_PASSWORD` aus Schritt 3, Topic `hofwatt_z1` bzw. `hofwatt_z2`.
 
-Siehe [tasmota/README.md](tasmota/README.md): MQTT-Server = IP der NAS, Port = `MQTT_PORT`, Benutzer/Passwort aus der `.env`, Topic `hofwatt_z1` bzw. `hofwatt_z2`.
+Nach einer Minute die App öffnen – „Zuletzt aktualisiert vor … s“ und die Zählerstände unten zeigen, dass alles durchläuft. Den Display-Wert am Zähler mit dem kleinen „Display: …“ unter dem Zählerstand vergleichen.
 
-Prüfen, ob Werte ankommen (zeigt die nächsten zwei Nachrichten der Köpfe, Passwort aus der `.env` einsetzen):
+Kommt nichts an: **Container → hofwatt-mosquitto-1 → Protokoll**. Steht dort „not authorised“, stimmen Benutzer oder Passwort in Tasmota nicht.
 
-```bash
-sudo docker compose exec mosquitto mosquitto_sub -u hofwatt -P '<MQTT_PASSWORD>' -t 'tele/+/SENSOR' -v -C 2
-```
-
-Danach nach einer Minute die App öffnen – „Zuletzt aktualisiert vor … s“ und die Zählerstände unten zeigen, dass alles durchläuft. Den Display-Wert am Zähler mit dem kleinen „Display: …“ unter dem Zählerstand vergleichen.
-
-### 11. App aufs Handy
+### 7. App aufs Handy
 
 Siehe [App aufs Handy und Tablet](#app-aufs-handy-und-tablet).
 
-### 12. Am nächsten Morgen
+### 8. Am nächsten Morgen
 
-- **Backup prüfen:** Es läuft nachts um 2:30 Uhr.
-  ```bash
-  ls -lh /volume1/docker/hofwatt-data/backup/voll/
-  ```
-  Dort müssen `hofwatt-<Datum>.native.gz` (und, sobald etwas gespeichert wurde, `hofwatt-<Datum>.einstellungen.json`) liegen.
+- **Backup prüfen:** Es läuft nachts um 2:30 Uhr. In der File Station unter `docker/hofwatt-data/backup/voll` müssen `hofwatt-<Datum>.native.gz` (und, sobald etwas gespeichert wurde, `hofwatt-<Datum>.einstellungen.json`) liegen.
 - **Hyper Backup** einrichten: den Ordner `docker/hofwatt-data/backup` auf ein externes Ziel sichern (siehe [Backup](#backup)).
 - Nach ein bis zwei Tagen **Wandlerfaktor plausibel?** (siehe tasmota/README.md, Punkt „Prüfen“).
 - Alles Weitere für die Testphase (Gegenprobe von Hand, Ausfall testen, nach 4 Wochen, nach 12 Monaten): [TEST-CHECKLISTE.md](TEST-CHECKLISTE.md).
 
-### Nützliche Befehle
+### Bedienung im Container Manager
 
-Immer im Ordner `/volume1/docker/hofwatt`:
-
-| Was | Befehl |
+| Was | Wo |
 |---|---|
-| Status aller Container | `sudo docker compose ps` |
-| Logs ansehen | `sudo docker compose logs --tail 50 app` (oder `telegraf`, `mosquitto`, `victoriametrics`, `backup`) |
-| Logs live verfolgen | `sudo docker compose logs -f telegraf` (Ende mit Strg+C) |
-| Einen Container neu starten | `sudo docker compose restart app` |
-| Alles anhalten / wieder starten | `sudo docker compose stop` / `sudo docker compose start` |
-| `.env` geändert | `./deploy.sh` |
-| Neueste Version installieren | `./deploy.sh` |
-| Images selbst auf der NAS bauen (Rückfall) | `sudo docker compose build --pull app backup && sudo docker compose up -d` |
-| Backup sofort auslösen | `sudo docker compose exec backup /usr/local/bin/backup.sh` |
+| Status | Projekt → hofwatt |
+| Protokoll eines Dienstes | Container → z. B. `hofwatt-app-1` → Protokoll |
+| Neu starten | Projekt → hofwatt → Aktion → Stoppen, dann Starten |
+| Einstellung ändern (Passwort, PIN, Faktor, Vorzeichen, Ports) | Projekt → hofwatt → Stoppen → Registerkarte **YAML-Konfiguration** → Bearbeiten → Speichern → Projekt **Erstellen** bzw. Starten (die Container werden mit den neuen Werten neu angelegt) |
+| Backup sofort auslösen | Container → `hofwatt-backup-1` → Terminal → Erstellen ▸ **Mit Befehl starten**: `backup.sh` |
 
-`sudo docker compose down` entfernt die Container (nicht die Daten); `./deploy.sh` erstellt sie wieder. Die Daten in `hofwatt-data` bleiben bei allen Befehlen erhalten.
+Die Container nicht einzeln über „Container“ löschen oder bearbeiten, immer über das Projekt. Die Daten in `hofwatt-data` bleiben bei allem erhalten, auch wenn das Projekt gelöscht und neu angelegt wird.
 
 ---
 
 ## Aktualisieren und zurückrollen
 
+Neue Versionen erscheinen auf GitHub unter **Releases**; das Projekt lädt mit `latest` immer den neuesten Stand von `main`.
+
+**Aktualisieren:**
+
+1. Container Manager → **Projekt → hofwatt → Aktion → Stoppen**
+2. **Image:** die vier Images `ghcr.io/rainerzufall00/hofwatt-…` markieren → **Löschen**
+3. **Projekt → hofwatt → Aktion → Erstellen** – lädt die neuen Images und startet.
+
+(Zeigt der Container Manager unter „Image“ bei den hofwatt-Images „Update verfügbar“, geht auch: dort **Aktualisieren**, danach das Projekt stoppen und neu erstellen.)
+
+Hat sich die `synology/docker-compose.yml` selbst geändert (steht dann in den Release-Hinweisen), die neue Fassung in der YAML-Konfiguration übernehmen und dabei den eigenen EINSTELLUNGEN-Block behalten.
+
+**Bestimmte Version festhalten oder zurückrollen:** In der YAML-Konfiguration bei allen vier `hofwatt-*`-Images `:latest` durch eine Version ersetzen, z. B. `:0.9` (Release) oder `:sha-a5585f9` (einzelner Stand, Liste auf GitHub unter Packages), dann das Projekt neu erstellen.
+
+Die Messdaten bleiben dabei immer unberührt – sie liegen getrennt in `hofwatt-data`.
+
+<details>
+<summary>Alternative: Installation per SSH mit <code>deploy.sh</code> (Git-Klon auf der NAS)</summary>
+
+Für alle, die lieber auf der Kommandozeile arbeiten. Nicht gleichzeitig mit dem Container-Manager-Projekt betreiben (gleiche Ports und Namen).
+
 ```bash
-cd /volume1/docker/hofwatt && ./deploy.sh
+git clone https://github.com/RainerZufall00/hofwatt.git /volume1/docker/hofwatt
+cd /volume1/docker/hofwatt
+cp .env.example .env && vi .env      # MQTT_PASSWORD, Faktoren, HOFWATT_DATA=/volume1/docker/hofwatt-data
+./deploy.sh                          # holt main, lädt die Images passend zum Stand, startet, legt PIN und Löschschlüssel an
 ```
 
-Falls eine neue Version Probleme macht, auf einen älteren Stand zurück (Commit-Kennung aus `git log --oneline`):
-
-```bash
-./deploy.sh a1b2c3d
-```
-
-Die Messdaten bleiben dabei immer unberührt – sie liegen getrennt in `hofwatt-data`. GitHub hält die Images jeder Version vor; für Stände von vor der Umstellung auf fertige Images baut `deploy.sh` sie auf der NAS.
+Danach läuft alles Weitere über `./deploy.sh` (aktualisieren) bzw. `./deploy.sh a1b2c3d` (zurückrollen). Einstellungen stehen in der `.env`, nach einer Änderung `./deploy.sh`. Gibt es die Images für einen Stand nicht, baut `deploy.sh` sie selbst. Nützlich: `sudo docker compose ps`, `sudo docker compose logs --tail 50 app`.
+</details>
 
 ---
 
@@ -291,7 +174,7 @@ Die Messdaten bleiben dabei immer unberührt – sie liegen getrennt in `hofwatt
 
 Faktor falsch eingetragen, Zähler oder Wandler getauscht? → **[ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)**: Schritt-für-Schritt-Anleitung mit Checklisten und Hilfe bei Fehlern.
 
-Kurz: Gespeichert werden immer die Display-Werte, Faktor und Tausch rechnet die App erst beim Anzeigen ein. Ein falscher Faktor wird in der `.env` korrigiert (dann `./deploy.sh`), ein Tausch in der App unter „Einstellungen“ eingetragen – in beiden Fällen stimmen alle Daten rückwirkend.
+Kurz: Gespeichert werden immer die Display-Werte, Faktor und Tausch rechnet die App erst beim Anzeigen ein. Ein falscher Faktor wird in der Projekt-Konfiguration korrigiert (Container Manager → Projekt → YAML-Konfiguration, siehe [Bedienung](#bedienung-im-container-manager)), ein Tausch in der App unter „Einstellungen“ eingetragen – in beiden Fällen stimmen alle Daten rückwirkend.
 
 ---
 
@@ -322,38 +205,27 @@ Ist die Datenbank beim Backup nicht erreichbar, bricht es ab (Meldung im Log von
 
 **Hyper Backup:** den Ordner `docker/hofwatt-data/backup` sichern – **nicht** `hofwatt-data/victoriametrics`, denn die laufende Datenbank lässt sich so nicht konsistent kopieren.
 
-Backup sofort auslösen:
-
-```bash
-sudo docker compose exec backup /usr/local/bin/backup.sh
-```
+Backup sofort auslösen: Container Manager → Container → `hofwatt-backup-1` → Terminal → Erstellen ▸ **Mit Befehl starten**: `backup.sh` (per SSH: `sudo docker exec hofwatt-backup-1 backup.sh`).
 
 ### Wiederherstellen
 
-Daten aus einem Backup ergänzen (vorhandene Werte bleiben, doppelte werden zusammengeführt):
+Das Wiederherstellen läuft im Backup-Container: Container Manager → **Container → `hofwatt-backup-1` → Terminal → Erstellen ▸ Mit Befehl starten: `sh`**. Dann im Terminal:
 
-```bash
-./restore.sh /volume1/docker/hofwatt-data/backup/voll/hofwatt-2026-10-13.native.gz
+```sh
+ls /backup/voll /backup/monat                                      # vorhandene Backups
+restore.sh /backup/voll/hofwatt-2026-10-13.native.gz                # Backup ergänzen (vorhandene Werte bleiben, doppelte werden zusammengeführt)
+restore.sh /backup/voll/hofwatt-2026-10-13.native.gz --leeren       # alles löschen und durch das Backup ersetzen (z. B. auf einer neuen NAS)
 ```
 
-Alles löschen und durch das Backup ersetzen (z. B. auf einer neuen NAS):
+Das Skript fragt vor dem Einspielen nach (`ja` eintippen). Ein Backup von woanders vorher mit der File Station nach `docker/hofwatt-data/backup/voll` kopieren. Per SSH (Installation mit `deploy.sh`) geht dasselbe mit `./restore.sh /volume1/docker/hofwatt-data/backup/voll/… [--leeren]`.
 
-```bash
-./restore.sh /volume1/docker/hofwatt-data/backup/voll/hofwatt-2026-10-13.native.gz --leeren
-```
-
-Einstellungen der App zurückholen (die aktuelle Datei wird dabei ersetzt; die Fassung vor dem letzten Speichern liegt außerdem als `einstellungen.bak` daneben):
-
-```bash
-cp /volume1/docker/hofwatt-data/backup/voll/hofwatt-2026-10-13.einstellungen.json /volume1/docker/hofwatt-data/app/einstellungen.json
-sudo docker compose restart app
-```
+**Einstellungen der App zurückholen:** In der File Station `docker/hofwatt-data/backup/voll/hofwatt-<Datum>.einstellungen.json` nach `docker/hofwatt-data/app/` kopieren und in `einstellungen.json` umbenennen (die vorhandene Datei ersetzen), dann das Projekt stoppen und starten. Die Fassung vor dem letzten Speichern liegt außerdem als `einstellungen.bak` daneben.
 
 ---
 
 ## Daten ohne die App nutzen
 
-Die Datenbank ist im Heimnetz unter `http://<NAS-IP>:8428` erreichbar (Port `VM_PORT`). Lesen geht ohne Passwort, Löschen nur mit dem Schlüssel `VM_DELETE_KEY` aus der `.env`.
+Die Datenbank ist im Heimnetz unter `http://<NAS-IP>:8428` erreichbar (Port `VM_PORT`). Lesen geht ohne Passwort, Löschen nur mit dem Schlüssel `VM_DELETE_KEY` aus der Projekt-Konfiguration.
 
 **Messreihen** (Tag `zaehler` = `z1` oder `z2`):
 
@@ -389,34 +261,36 @@ Grafana (z. B. als eigener Container) → **Verbindungen → Datenquelle hinzuf�
 
 ---
 
-## Einstellungen (.env)
+## Einstellungen der Technik
+
+Im Container Manager stehen sie im Block EINSTELLUNGEN der Projekt-Konfiguration (Ports und Datenordner weiter unten in derselben Datei), bei der Installation per SSH in der `.env` (Vorlage `.env.example`).
 
 | Variable | Bedeutung |
 |---|---|
-| `HOFWATT_DATA` | Ablage für Datenbank, Backups, MQTT und die Einstellungen der App (NAS: `/volume1/docker/hofwatt-data`) |
-| `APP_PORT`, `VM_PORT`, `MQTT_PORT` | Ports auf der NAS |
+| `HOFWATT_DATA` | nur `.env`: Ablage für Datenbank, Backups, MQTT und die Einstellungen der App (NAS: `/volume1/docker/hofwatt-data`) |
+| `APP_PORT`, `VM_PORT`, `MQTT_PORT` | nur `.env`: Ports auf der NAS |
 | `MQTT_USER`, `MQTT_PASSWORD` | Zugang zum eigenen MQTT-Broker (Leseköpfe + Telegraf) |
-| `VM_DELETE_KEY` | Schlüssel zum Löschen in der Datenbank; legt `deploy.sh` selbst an |
+| `VM_DELETE_KEY` | Schlüssel zum Löschen in der Datenbank (nötig für `restore.sh --leeren`); `deploy.sh` legt ihn selbst an |
 | `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` | aktuelle Wandlerfaktoren; eine Korrektur wirkt auf alle Daten |
 | `HOFWATT_MAX_KW` | größte mögliche Leistung; größere Sprünge im Zählerstand gelten als Lesefehler |
 | `HOFWATT_LEISTUNG_INVERTIERT` | Zähler mit umgekehrtem Vorzeichen bei der Leistung, z. B. `z2` (gilt für neu gespeicherte Werte und die App) |
-| `HOFWATT_EINSTELLUNGEN_PIN` | PIN zum Ändern der Einstellungen in der App; legt `deploy.sh` selbst an |
+| `HOFWATT_EINSTELLUNGEN_PIN` | PIN zum Ändern der Einstellungen in der App (`bitte-aendern` = nur ansehen); `deploy.sh` legt sie selbst an |
 | `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_MONTHLY` | Aufbewahrung der Voll-Backups |
-| `HOFWATT_TAG` | Version der Images von App und Backup; setzt `deploy.sh` selbst (`sha-<commit>`), nicht von Hand ändern |
+| `HOFWATT_TAG` | nur `.env`: Version der Images; setzt `deploy.sh` selbst (`sha-<commit>`), nicht von Hand ändern |
 
-Nach einer Änderung: `./deploy.sh`. Preise, PV-Anlagen, Akku-Vorgaben und Zählertausch stehen nicht in der `.env`, sondern werden in der App unter „Einstellungen“ gepflegt (siehe oben).
+Nach einer Änderung: Projekt neu erstellen bzw. `./deploy.sh`. Preise, PV-Anlagen, Akku-Vorgaben und Zählertausch stehen nicht in der `.env`, sondern werden in der App unter „Einstellungen“ gepflegt (siehe oben).
 
 ---
 
 ## Wenn etwas nicht stimmt
 
-- **`deploy.sh` meldet „Fertige Images … nicht verfügbar – baue auf der NAS“:** Entweder fehlt der Login bei `ghcr.io` (Schritt 7a; prüfen mit `sudo docker pull ghcr.io/rainerzufall00/hofwatt-app:latest`, bei „unauthorized“ oder „denied“ Login wiederholen, evtl. ist der Token abgelaufen) oder GitHub baut die Images gerade noch (Repo → Actions). Die App läuft trotzdem, nur mit selbst gebauten Images.
-- **`./deploy.sh` bricht beim Bauen ab** (z. B. „temporary error“, „could not resolve“): Die NAS kommt beim Bauen nicht ins Internet (Pakete für Python bzw. Alpine). DNS und Gateway unter Systemsteuerung → Netzwerk prüfen, dann erneut `./deploy.sh`.
-- **„permission denied … docker.sock“:** Docker-Befehle mit `sudo` aufrufen (`deploy.sh` macht das selbst).
-- **„port is already allocated“ / „address already in use“:** Ein Port ist belegt, siehe Schritt 6 der Einrichtung.
-- **„App oder Datenbank antworten nicht“ nach `./deploy.sh`:** `sudo docker compose logs --tail 30 app` zeigt die Ursache, meist ein Tippfehler in der `.env` (z. B. `HOFWATT_FAKTOR_Z2=40,0` statt `40`).
+- **Projekt lässt sich nicht erstellen, „denied“ / „unauthorized“:** Die Images bei GitHub sind nicht öffentlich, siehe Schritt 3 der Einrichtung.
+- **„port is already allocated“ / „address already in use“:** Ein Port ist belegt. In der Projekt-Konfiguration bei `ports:` die linke Zahl ändern (siehe Schritt 1).
+- **„Bind mount failed … does not exist“:** Ein Ordner aus Schritt 2 fehlt oder der Pfad bei `volumes:` stimmt nicht.
+- **Ein Container startet immer wieder neu:** Container → Container anklicken → **Protokoll**. MQTT-Broker: Passwort steht noch auf `bitte-aendern`. App: meist ein Tippfehler in den Einstellungen (z. B. `HOFWATT_FAKTOR_Z2: "40,0"` statt `"40"`), das Protokoll nennt die Zeile.
+- **Einstellungen lassen sich in der App nicht speichern („Ändern ist ausgeschaltet“):** `HOFWATT_EINSTELLUNGEN_PIN` steht noch auf `bitte-aendern`.
 - **App zeigt „Zähler … sendet gerade keine Daten“:** Lesekopf hat kein WLAN/Strom oder sitzt nicht richtig. Tasmota-Weboberfläche des Kopfs öffnen.
-- **Logs ansehen:** `sudo docker compose logs --tail 50 telegraf` (oder `app`, `mosquitto`, `victoriametrics`).
+- **Logs ansehen:** Container Manager → Container → z. B. `hofwatt-telegraf-1` → Protokoll (per SSH: `sudo docker logs --tail 50 hofwatt-telegraf-1`).
 - **Werte unplausibel:** Display-Wert am Zähler × Faktor mit dem Zählerstand in der App vergleichen; in der App steht der Display-Wert klein darunter. Ist der Faktor falsch, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md).
 - **„Die neuen Werte von Zähler … passen nicht zum bisherigen Zählerstand“:** meist ein Zählertausch, der noch nicht in den Einstellungen steht, siehe [ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md). Sonst sitzt der Lesekopf evtl. auf dem falschen Zähler.
 - **Hinweis oben in der Übersicht (z. B. „Volleinspeisung liefert nichts“, „Grundlast nachts gestiegen“):** Die App vergleicht ab vier Wochen Messdaten jeden Tag mit den Wochen davor. Was genau geprüft wird, steht unter Einstellungen → Überwachung. Ein Hinweis lässt sich ausblenden; tritt die Auffälligkeit später erneut auf, erscheint er wieder.
