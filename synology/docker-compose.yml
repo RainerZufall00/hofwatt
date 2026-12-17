@@ -1,8 +1,8 @@
 # Hofwatt - zum Einfuegen in den Synology Container Manager
 # (Container Manager > Projekt > Erstellen > Quelle "docker-compose.yml erstellen").
 #
-# Vorher in der File Station nur den Projektordner anlegen: docker/hofwatt
-# Die Daten landen darin in victoriametrics, mosquitto, app und backup (werden beim ersten Start angelegt).
+# Vorher in der File Station anlegen (Pflicht, die Synology legt sie nicht selbst an):
+#   docker/hofwatt mit den Unterordnern victoriametrics, mosquitto, app und backup
 #
 # Anzupassen sind nur die Zeilen mit "EINSTELLUNG". Werte, die zwei Dienste brauchen, stehen zweimal
 # und muessen an beiden Stellen gleich sein (steht jeweils dabei).
