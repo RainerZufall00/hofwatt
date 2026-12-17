@@ -1,105 +1,104 @@
-# Hofwatt – zum Einfügen in den Synology Container Manager
-# (Container Manager → Projekt → Erstellen → Quelle „docker-compose.yml erstellen“).
+# Hofwatt - zum Einfuegen in den Synology Container Manager
+# (Container Manager > Projekt > Erstellen > Quelle "docker-compose.yml erstellen").
 #
 # Vorher in der File Station nur den Projektordner anlegen: docker/hofwatt
-# Alles liegt darin: diese Datei und die Daten (victoriametrics, mosquitto, app, backup – werden beim ersten Start angelegt).
+# Die Daten landen darin in victoriametrics, mosquitto, app und backup (werden beim ersten Start angelegt).
 #
-# Anzupassen ist nur der Block EINSTELLUNGEN direkt hierunter, alles andere bleibt, wie es ist.
+# Anzupassen sind nur die Zeilen mit "EINSTELLUNG". Werte, die zwei Dienste brauchen, stehen zweimal
+# und muessen an beiden Stellen gleich sein (steht jeweils dabei).
 # Anleitung: https://github.com/RainerZufall00/hofwatt#einrichtung-auf-der-synology
+#
+# Version: "latest" ist immer der neueste Stand. Zum Festhalten bei allen vier hofwatt-Images
+# "latest" durch eine Version ersetzen, z. B. "0.9".
+# Ports: Die linke Zahl ist der Port auf der NAS. Ist er belegt (z. B. 1883 durch Home Assistant), nur die linke aendern.
 
-x-einstellungen: &einstellungen
-  # ───────────────────────────── EINSTELLUNGEN ─────────────────────────────
-  # Passwort für die Leseköpfe (in Tasmota dasselbe eintragen). Pflicht: eigenes Passwort,
-  # sonst startet der MQTT-Broker nicht. Am besten nur Buchstaben und Ziffern.
-  MQTT_USER: hofwatt
-  MQTT_PASSWORD: bitte-aendern
-
-  # PIN für die Seite „Einstellungen“ in der App (z. B. 6 Ziffern). Solange hier
-  # „bitte-aendern“ steht, kann man die Einstellungen nur ansehen.
-  HOFWATT_EINSTELLUNGEN_PIN: bitte-aendern
-
-  # Wandlerfaktor je Zähler (z. B. Wandler 250/5 A → 50; ohne Wandler 1).
-  # Eine Korrektur wirkt rückwirkend auf alle Daten (siehe ZAEHLERWECHSEL.md).
-  HOFWATT_FAKTOR_Z1: "50"
-  HOFWATT_FAKTOR_Z2: "50"
-
-  # Zähler, deren Leistung mit umgekehrtem Vorzeichen kommt, z. B. "z2" oder "z1,z2".
-  # Richtig ist: bei Sonne Einspeisung (negativ). Erst beim ersten Test prüfen.
-  HOFWATT_LEISTUNG_INVERTIERT: ""
-
-  # Schlüssel zum Löschen in der Datenbank (nur beim Wiederherstellen eines Backups nötig).
-  # Beliebige lange Zeichenfolge aus Buchstaben und Ziffern, z. B. 30 Zeichen.
-  VM_DELETE_KEY: &loeschschluessel bitte-aendern-lange-zeichenfolge
-
-  # Selten nötig: größte mögliche Leistung in kW (größere Sprünge gelten als Lesefehler)
-  # und wie viele tägliche bzw. monatliche Backups aufgehoben werden.
-  HOFWATT_MAX_KW: "200"
-  BACKUP_KEEP_DAILY: "14"
-  BACKUP_KEEP_MONTHLY: "12"
-  # ─────────────────────── Ende der EINSTELLUNGEN ──────────────────────────
-
-  TZ: Europe/Berlin
-  VM_URL: http://victoriametrics:8428
-  HOFWATT_EINSTELLUNGEN: /data/einstellungen.json
-
-x-common: &common
-  restart: unless-stopped
-  logging:
-    driver: json-file
-    options: { max-size: "10m", max-file: "3" }
-
-# Version: „latest“ ist immer der neueste Stand. Zum Zurückrollen bei allen vier hofwatt-Images
-# „latest“ durch einen älteren Stand ersetzen, z. B. „sha-a5585f9“ (Liste: GitHub → Packages).
-# Ports: Die linke Zahl ist der Port auf der NAS. Ist er belegt (z. B. 1883 durch Home Assistant), nur die linke ändern.
 services:
   mosquitto:
-    <<: *common
     image: ghcr.io/rainerzufall00/hofwatt-mosquitto:latest
-    environment: *einstellungen
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+      MQTT_USER: hofwatt
+      # EINSTELLUNG: Passwort fuer die Lesekoepfe (auch in Tasmota eintragen). Pflicht, sonst startet der Broker nicht.
+      # Gleich wie bei telegraf. Am besten nur Buchstaben und Ziffern.
+      MQTT_PASSWORD: bitte-aendern
     ports:
       - "1883:1883"
     volumes:
       - ./mosquitto:/mosquitto/data
 
   telegraf:
-    <<: *common
     image: ghcr.io/rainerzufall00/hofwatt-telegraf:latest
-    environment: *einstellungen
-    depends_on: [mosquitto, victoriametrics]
-
-  victoriametrics:
-    <<: *common
-    image: victoriametrics/victoria-metrics:v1.106.1
+    restart: unless-stopped
     environment:
       TZ: Europe/Berlin
-      deleteAuthKey: *loeschschluessel
+      MQTT_USER: hofwatt
+      # EINSTELLUNG: gleich wie bei mosquitto
+      MQTT_PASSWORD: bitte-aendern
+      # EINSTELLUNG: Wandlerfaktoren und Vorzeichen, gleich wie bei app
+      HOFWATT_FAKTOR_Z1: "50"
+      HOFWATT_FAKTOR_Z2: "50"
+      HOFWATT_LEISTUNG_INVERTIERT: ""
+    depends_on:
+      - mosquitto
+      - victoriametrics
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.106.1
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
     command:
-      - -storageDataPath=/storage
-      - -retentionPeriod=100y
-      - -httpListenAddr=:8428
-      - -search.latencyOffset=5s
-      - -dedup.minScrapeInterval=1ms
-      - -envflag.enable  # liest deleteAuthKey aus der Umgebung
+      - "-storageDataPath=/storage"
+      - "-retentionPeriod=100y"
+      - "-httpListenAddr=:8428"
+      - "-search.latencyOffset=5s"
+      - "-dedup.minScrapeInterval=1ms"
+      # EINSTELLUNG: Schluessel zum Loeschen in der Datenbank (nur beim Wiederherstellen noetig).
+      # Beliebige lange Zeichenfolge aus Buchstaben und Ziffern. Gleich wie VM_DELETE_KEY bei backup.
+      - "-deleteAuthKey=bitte-aendern-lange-zeichenfolge"
     ports:
       - "8428:8428"
     volumes:
       - ./victoriametrics:/storage
 
   backup:
-    <<: *common
     image: ghcr.io/rainerzufall00/hofwatt-backup:latest
-    environment: *einstellungen
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+      VM_URL: http://victoriametrics:8428
+      # EINSTELLUNG: gleich wie -deleteAuthKey bei victoriametrics
+      VM_DELETE_KEY: bitte-aendern-lange-zeichenfolge
+      # Wie viele taegliche bzw. monatliche Backups aufgehoben werden
+      BACKUP_KEEP_DAILY: "14"
+      BACKUP_KEEP_MONTHLY: "12"
     volumes:
       - ./backup:/backup
       - ./app:/appdata:ro
-    depends_on: [victoriametrics]
+    depends_on:
+      - victoriametrics
 
   app:
-    <<: *common
     image: ghcr.io/rainerzufall00/hofwatt-app:latest
-    environment: *einstellungen
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+      VM_URL: http://victoriametrics:8428
+      HOFWATT_EINSTELLUNGEN: /data/einstellungen.json
+      # EINSTELLUNG: PIN fuer die Seite "Einstellungen" in der App (z. B. 6 Ziffern).
+      # Solange hier bitte-aendern steht, kann man die Einstellungen nur ansehen.
+      HOFWATT_EINSTELLUNGEN_PIN: bitte-aendern
+      # EINSTELLUNG: Wandlerfaktor je Zaehler (z. B. Wandler 250/5 A = 50, ohne Wandler 1). Gleich wie bei telegraf.
+      HOFWATT_FAKTOR_Z1: "50"
+      HOFWATT_FAKTOR_Z2: "50"
+      # EINSTELLUNG: Zaehler mit umgekehrtem Vorzeichen der Leistung, z. B. "z2". Gleich wie bei telegraf.
+      HOFWATT_LEISTUNG_INVERTIERT: ""
+      # Groesste moegliche Leistung in kW (groessere Spruenge gelten als Lesefehler)
+      HOFWATT_MAX_KW: "200"
     ports:
       - "8080:8080"
     volumes:
       - ./app:/data
-    depends_on: [victoriametrics]
+    depends_on:
+      - victoriametrics

@@ -22,7 +22,7 @@ Diese Anleitung gilt, wenn
 Es gibt zwei Stellen:
 
 - **Der Tausch** wird in der App eingetragen: ganz unten auf **Einstellungen** tippen, PIN eingeben (`HOFWATT_EINSTELLUNGEN_PIN` in der Projekt-Konfiguration), **Bearbeiten**, Abschnitt **„Zähler- und Wandlertausch“** → **+ Tausch eintragen** → **Speichern**. Das wirkt sofort, ohne Neustart.
-- **Der aktuelle Wandlerfaktor** steht in der Projekt-Konfiguration auf der NAS, weil auch Telegraf ihn braucht. Ändern: **Container Manager → Projekt → hofwatt → Stoppen → Registerkarte „YAML-Konfiguration“ → Bearbeiten**, im Block EINSTELLUNGEN den Wert ändern (z. B. `HOFWATT_FAKTOR_Z2: "40"`), **Speichern**, Projekt neu **erstellen** bzw. starten.
+- **Der aktuelle Wandlerfaktor** steht in der Projekt-Konfiguration auf der NAS, weil auch Telegraf ihn braucht. Ändern: **Container Manager → Projekt → hofwatt → Stoppen → Registerkarte „YAML-Konfiguration“ → Bearbeiten**, den Wert **bei telegraf und bei app** ändern (z. B. `HOFWATT_FAKTOR_Z2: "40"`, steht zweimal), **Speichern**, Projekt neu **erstellen** bzw. starten.
   (Bei der Installation per SSH: Wert in der `.env` ändern, dann `./deploy.sh`.)
 
 Die App zeigt unter **Einstellungen → Technik** an, welcher Faktor gerade gilt.
@@ -39,6 +39,7 @@ Die App zeigt unter **Einstellungen → Technik** an, welcher Faktor gerade gilt
    ```
    HOFWATT_FAKTOR_Z2: "40"
    ```
+   (bei telegraf und bei app)
 2. Speichern und das Projekt neu erstellen.
 
 Die App rechnet danach **alle** Daten mit dem neuen Faktor, auch die alten. In der App ist dafür nichts einzutragen.
@@ -99,7 +100,7 @@ Der Zähler bleibt, nur die Stromwandler und damit der Faktor ändern sich.
    - **Wandlerfaktor vor dem Tausch**, z. B. 50
 
    → **Speichern**
-2. **In der Projekt-Konfiguration** den **neuen** Faktor eintragen, z. B. `HOFWATT_FAKTOR_Z2: "40"`, dann das Projekt neu erstellen.
+2. **In der Projekt-Konfiguration** den **neuen** Faktor eintragen (bei telegraf und bei app), z. B. `HOFWATT_FAKTOR_Z2: "40"`, dann das Projekt neu erstellen.
 
 Die Reihenfolge ist egal. Bis beides erledigt ist, können die Werte seit dem Tausch kurz falsch aussehen; danach stimmt alles rückwirkend.
 

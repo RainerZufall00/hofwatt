@@ -21,7 +21,7 @@ Zum Abhaken während der Testphase. Die Einrichtung selbst steht im [README](REA
 ## Tag 1: Stimmen die Werte?
 
 - [ ] **Zählerstand:** Unter jedem Zählerstand in der App steht klein „Display: …“. Der Wert muss genau der Anzeige am Zähler entsprechen (1.8.0 Bezug, 2.8.0 Einspeisung).
-- [ ] **Vorzeichen bei Sonne:** Die Übersicht muss bei Sonne **Einspeisung** zeigen, nicht Bezug. Ist es bei einem Zähler umgekehrt: `HOFWATT_LEISTUNG_INVERTIERT: "z2"` (bzw. `"z1"`) in der Projekt-Konfiguration, dann das Projekt neu erstellen.
+- [ ] **Vorzeichen bei Sonne:** Die Übersicht muss bei Sonne **Einspeisung** zeigen, nicht Bezug. Ist es bei einem Zähler umgekehrt: `HOFWATT_LEISTUNG_INVERTIERT: "z2"` (bzw. `"z1"`) in der Projekt-Konfiguration (bei telegraf und bei app), dann das Projekt neu erstellen.
 - [ ] **Leistung plausibel:** Die angezeigte Einspeisung mit der Anzeige der Wechselrichter vergleichen. Zähler 2 sollte grob das liefern, was die Wechselrichter der 40-kWp-Anlage gerade zeigen.
 
 ## Tag 2

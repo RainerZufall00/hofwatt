@@ -10,7 +10,7 @@ In der Tasmota-Weboberfläche des Kopfs:
 - **Konfiguration → MQTT**
   - Host: IP der Synology
   - Port: 1883 (bzw. die linke Zahl bei `mosquitto` → `ports:`, falls geändert)
-  - Benutzer / Passwort: `MQTT_USER` / `MQTT_PASSWORD` aus der Projekt-Konfiguration (Block EINSTELLUNGEN)
+  - Benutzer / Passwort: `MQTT_USER` / `MQTT_PASSWORD` aus der Projekt-Konfiguration (bei mosquitto)
   - Topic: `hofwatt_z1` (Zähler 1) bzw. `hofwatt_z2` (Zähler 2)
   - Full Topic: `%prefix%/%topic%/` (Standard lassen)
 - **Konsole**:
@@ -31,7 +31,7 @@ Der Empfangspin steht in der Zeile `+1,3,s,0,9600,SML` (hier GPIO3). Bei manchen
 In der Tasmota-Hauptseite müssen Bezug, Einspeisung und Leistung erscheinen. Dann:
 
 1. **Zählerstand vergleichen:** Der Wert „Bezug“ in Tasmota muss exakt der Anzeige 1.8.0 am Zähler entsprechen (ohne Faktor).
-2. **Vorzeichen der Leistung prüfen:** Bei Einspeisung sollte `Leistung` **negativ** sein, bei Bezug positiv. Ist es bei einem Zähler umgekehrt, in der Projekt-Konfiguration eintragen: `HOFWATT_LEISTUNG_INVERTIERT: "z2"` (bzw. `"z1"` oder `"z1,z2"`) und das Projekt neu erstellen.
+2. **Vorzeichen der Leistung prüfen:** Bei Einspeisung sollte `Leistung` **negativ** sein, bei Bezug positiv. Ist es bei einem Zähler umgekehrt, in der Projekt-Konfiguration eintragen: `HOFWATT_LEISTUNG_INVERTIERT: "z2"` (bzw. `"z1"` oder `"z1,z2"`) bei telegraf und bei app, dann das Projekt neu erstellen.
 3. **Telegraf/Datenbank:** `http://<synology>:8428/api/v1/query?query=strom_bezug_kwh_roh` muss den Display-Wert zeigen.
 4. **Wandlerfaktor prüfen (nach ein bis zwei Tagen):** Die Tageswerte in der App müssen zur Anlage passen – 40 kWp Volleinspeisung liefern im Winter etwa 10–60 kWh am Tag, im Sommer höchstens etwa 250 kWh. Rund 50-mal zu viel heißt: Das Display zeigt schon echte Werte, Faktor 1 eintragen. Ein falscher Faktor lässt sich jederzeit in der Projekt-Konfiguration korrigieren, die App rechnet dann alle Daten neu (siehe ZAEHLERWECHSEL.md).
 
