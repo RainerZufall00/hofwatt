@@ -27,8 +27,25 @@ def test_synology_compose_matches_main():
         assert ports(s) == ports(m), name
         assert s.get("depends_on") == m.get("depends_on"), name
         assert s["restart"] == "unless-stopped", name
-    # Löschschlüssel: in der Synology-Datei über -envflag.enable statt über die Kommandozeile
+        assert all(isinstance(v, str) for v in s.get("environment", {}).values()), name
     flags = lambda svc: sorted(c.split("=")[0] for c in svc["command"])  # noqa: E731
-    assert flags(syn["victoriametrics"]) == sorted({*flags(main["victoriametrics"]), "-envflag.enable"} - {"-deleteAuthKey"})
-    assert syn["victoriametrics"]["environment"]["deleteAuthKey"] == syn["backup"]["environment"]["VM_DELETE_KEY"]
-    assert "VM_DELETE_KEY" in syn["backup"]["environment"]
+    assert flags(syn["victoriametrics"]) == flags(main["victoriametrics"])
+
+
+def test_synology_compose_is_plain():
+    """Der Container Manager verträgt keine YAML-Anker, Merge-Keys oder x-Blöcke – also schlicht und ASCII."""
+    text = (ROOT / "synology/docker-compose.yml").read_text()
+    assert text.isascii()
+    assert not re.search(r"^x-|&\w|\*\w|<<:", text, re.M)
+    syn = yaml.safe_load(text)
+    assert set(syn) == {"services"}
+
+
+def test_synology_compose_repeated_values_match():
+    syn = services("synology/docker-compose.yml")
+    env = {name: svc.get("environment", {}) for name, svc in syn.items()}
+    assert env["mosquitto"]["MQTT_PASSWORD"] == env["telegraf"]["MQTT_PASSWORD"]
+    for k in ("HOFWATT_FAKTOR_Z1", "HOFWATT_FAKTOR_Z2", "HOFWATT_LEISTUNG_INVERTIERT"):
+        assert env["telegraf"][k] == env["app"][k], k
+    key = next(c for c in syn["victoriametrics"]["command"] if c.startswith("-deleteAuthKey="))
+    assert key.split("=", 1)[1] == env["backup"]["VM_DELETE_KEY"]

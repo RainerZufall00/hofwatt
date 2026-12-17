@@ -67,11 +67,11 @@ In der **File Station** im freigegebenen Ordner `docker` den Ordner **`hofwatt`*
 1. **Container Manager → Projekt → Erstellen**
 2. **Projektname:** `hofwatt` · **Pfad:** `/docker/hofwatt` · **Quelle:** „docker-compose.yml erstellen“
 3. In das Textfeld den kompletten Inhalt von [`synology/docker-compose.yml`](synology/docker-compose.yml) kopieren (Rohfassung zum Kopieren: <https://raw.githubusercontent.com/RainerZufall00/hofwatt/main/synology/docker-compose.yml>).
-4. Oben im Block **EINSTELLUNGEN** anpassen:
-   - `MQTT_PASSWORD` – eigenes Passwort, **Pflicht** (brauchen auch die Leseköpfe). Bleibt `bitte-aendern` stehen, startet der MQTT-Broker nicht.
-   - `HOFWATT_EINSTELLUNGEN_PIN` – eigene PIN, z. B. 6 Ziffern. Mit `bitte-aendern` lassen sich die Einstellungen in der App nur ansehen.
-   - `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` – Wandlerfaktoren (z. B. 250/5 A → 50). Unsicher? Erst einmal 50 lassen, später korrigieren – die App rechnet dann alle Daten neu ([ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)).
-   - `VM_DELETE_KEY` – eine beliebige lange Zeichenfolge (Buchstaben und Ziffern), schützt die Datenbank vor dem Löschen.
+4. Die Zeilen mit **EINSTELLUNG** anpassen. Werte, die zwei Dienste brauchen, stehen zweimal und müssen an beiden Stellen gleich sein:
+   - `MQTT_PASSWORD` bei **mosquitto und telegraf** – eigenes Passwort, **Pflicht** (brauchen auch die Leseköpfe). Bleibt `bitte-aendern` stehen, startet der MQTT-Broker nicht.
+   - `HOFWATT_EINSTELLUNGEN_PIN` bei **app** – eigene PIN, z. B. 6 Ziffern. Mit `bitte-aendern` lassen sich die Einstellungen in der App nur ansehen.
+   - `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` bei **telegraf und app** – Wandlerfaktoren (z. B. 250/5 A → 50). Unsicher? Erst einmal 50 lassen, später korrigieren – die App rechnet dann alle Daten neu ([ZAEHLERWECHSEL.md](ZAEHLERWECHSEL.md)).
+   - `-deleteAuthKey=…` bei **victoriametrics** und `VM_DELETE_KEY` bei **backup** – eine beliebige lange Zeichenfolge (Buchstaben und Ziffern), schützt die Datenbank vor dem Löschen.
 5. **Weiter** → „Web-Portal über Web Station einrichten“ **nicht** anhaken → **Weiter** → Haken bei „Projekt nach Erstellung starten“ → **Fertig**.
 
 Der Container Manager lädt jetzt die Images (beim ersten Mal 2–5 Minuten) und startet alles. Die eingetragenen Werte stehen nur auf der NAS, nicht bei GitHub.
@@ -123,7 +123,7 @@ Siehe [App aufs Handy und Tablet](#app-aufs-handy-und-tablet).
 | Status | Projekt → hofwatt |
 | Protokoll eines Dienstes | Container → z. B. `hofwatt-app-1` → Protokoll |
 | Neu starten | Projekt → hofwatt → Aktion → Stoppen, dann Starten |
-| Einstellung ändern (Passwort, PIN, Faktor, Vorzeichen, Ports) | Projekt → hofwatt → Stoppen → Registerkarte **YAML-Konfiguration** → Bearbeiten → Speichern → Projekt **Erstellen** bzw. Starten (die Container werden mit den neuen Werten neu angelegt) |
+| Einstellung ändern (Passwort, PIN, Faktor, Vorzeichen, Ports) | Projekt → hofwatt → Stoppen → Registerkarte **YAML-Konfiguration** → Bearbeiten (doppelte Werte an beiden Stellen) → Speichern → Projekt **Erstellen** bzw. Starten (die Container werden mit den neuen Werten neu angelegt) |
 | Backup sofort auslösen | Container → `hofwatt-backup-1` → Terminal → Erstellen ▸ **Mit Befehl starten**: `backup.sh` |
 
 Die Container nicht einzeln über „Container“ löschen oder bearbeiten, immer über das Projekt. Die Daten in den Unterordnern von `docker/hofwatt` bleiben erhalten, wenn Container oder Images neu angelegt werden.
@@ -142,7 +142,7 @@ Neue Versionen erscheinen auf GitHub unter **Releases**; das Projekt lädt mit `
 
 (Zeigt der Container Manager unter „Image“ bei den hofwatt-Images „Update verfügbar“, geht auch: dort **Aktualisieren**, danach das Projekt stoppen und neu erstellen.)
 
-Hat sich die `synology/docker-compose.yml` selbst geändert (steht dann in den Release-Hinweisen), die neue Fassung in der YAML-Konfiguration übernehmen und dabei den eigenen EINSTELLUNGEN-Block behalten.
+Hat sich die `synology/docker-compose.yml` selbst geändert (steht dann in den Release-Hinweisen), die neue Fassung in der YAML-Konfiguration übernehmen und dabei die eigenen Werte (Zeilen mit EINSTELLUNG) wieder eintragen.
 
 **Bestimmte Version festhalten oder zurückrollen:** In der YAML-Konfiguration bei allen vier `hofwatt-*`-Images `:latest` durch eine Version ersetzen, z. B. `:0.9` (Release) oder `:sha-a5585f9` (einzelner Stand, Liste auf GitHub unter Packages), dann das Projekt neu erstellen.
 
@@ -258,7 +258,7 @@ Grafana (z. B. als eigener Container) → **Verbindungen → Datenquelle hinzuf�
 
 ## Einstellungen der Technik
 
-Im Container Manager stehen sie im Block EINSTELLUNGEN der Projekt-Konfiguration (Ports und Datenordner weiter unten in derselben Datei), bei der Installation per SSH in der `.env` (Vorlage `.env.example`).
+Im Container Manager stehen sie in der Projekt-Konfiguration bei den Zeilen mit EINSTELLUNG (Werte für zwei Dienste stehen dort zweimal), bei der Installation per SSH in der `.env` (Vorlage `.env.example`).
 
 | Variable | Bedeutung |
 |---|---|
