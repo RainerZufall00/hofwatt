@@ -12,7 +12,7 @@ Zum Abhaken während der Testphase. Die Einrichtung selbst steht im [README](REA
 
 ## Tag 1: Einrichten
 
-- [ ] Einrichtung nach README, Schritte 1–4: Ordner `docker/hofwatt` angelegt, Projekt `hofwatt` im Container Manager erstellt.
+- [ ] Einrichtung nach README, Schritte 1–4: Ordner `docker/hofwatt` mit den Unterordnern `victoriametrics`, `mosquitto`, `app`, `backup` angelegt, Projekt `hofwatt` im Container Manager erstellt.
 - [ ] Container Manager → Projekt → hofwatt: alle fünf Container „Wird ausgeführt“, keiner startet ständig neu.
 - [ ] App im Browser öffnen: „Noch keine Daten“ ist richtig, solange die Leseköpfe noch nicht senden.
 - [ ] **Einstellungen** in der App eintragen (PIN aus der Projekt-Konfiguration): Strompreis, alle PV-Anlagen, Vergütung nach EEG-Ende.

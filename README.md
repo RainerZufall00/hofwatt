@@ -50,7 +50,7 @@ Alles liegt im Projektordner `/volume1/docker/hofwatt`:
 - `app/` – die Einstellungen der App (Preise, PV-Anlagen, Zählertausch)
 - `mosquitto/` – Zwischenspeicher des MQTT-Brokers
 
-Die Unterordner legt Docker beim ersten Start selbst an.
+Die Unterordner werden in Schritt 2 angelegt.
 
 ### 1. Voraussetzungen
 
@@ -58,9 +58,19 @@ Die Unterordner legt Docker beim ersten Start selbst an.
 2. **Feste IP für die NAS:** im Router (z. B. Fritzbox → Heimnetz → Netzwerk → Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“). Die Leseköpfe senden an diese Adresse.
 3. **Ports:** Hofwatt braucht 8080 (App), 8428 (Datenbank) und 1883 (MQTT). Läuft auf der NAS schon ein anderer MQTT-Broker (z. B. von Home Assistant) oder etwas auf 8080, in Schritt 3 nur die **linke** Zahl ändern (z. B. `"1884:1883"`) und den Port später auch in Tasmota eintragen.
 
-### 2. Projektordner anlegen
+### 2. Ordner anlegen
 
-In der **File Station** im freigegebenen Ordner `docker` den Ordner **`hofwatt`** anlegen. Fehlt `docker`, unter Systemsteuerung → Freigegebener Ordner erstellen (oder er entsteht mit dem Container Manager).
+In der **File Station** im freigegebenen Ordner `docker` den Ordner **`hofwatt`** anlegen und darin die vier Unterordner (fehlt `docker`, unter Systemsteuerung → Freigegebener Ordner erstellen):
+
+```
+docker/hofwatt
+docker/hofwatt/victoriametrics
+docker/hofwatt/mosquitto
+docker/hofwatt/app
+docker/hofwatt/backup
+```
+
+Die Unterordner sind Pflicht: Docker auf der Synology legt sie nicht selbst an, sonst bricht der Start mit „Bind mount failed … does not exist“ ab.
 
 ### 3. Projekt im Container Manager anlegen
 
@@ -281,7 +291,7 @@ Nach einer Änderung: Projekt neu erstellen bzw. `./deploy.sh`. Preise, PV-Anlag
 
 - **Projekt lässt sich nicht erstellen, „denied“ / „unauthorized“:** Die Images bei GitHub sind nicht öffentlich, siehe Schritt 3 der Einrichtung.
 - **„port is already allocated“ / „address already in use“:** Ein Port ist belegt. In der Projekt-Konfiguration bei `ports:` die linke Zahl ändern (siehe Schritt 1).
-- **„Bind mount failed … does not exist“:** Der Projektordner `docker/hofwatt` fehlt (Schritt 2) oder beim Anlegen wurde ein anderer Pfad gewählt. Notfalls die Unterordner `victoriametrics`, `mosquitto`, `app` und `backup` darin von Hand anlegen.
+- **„Bind mount failed: '/volume1/docker/hofwatt/…' does not exist“:** Der genannte Unterordner fehlt. In der File Station in `docker/hofwatt` die Ordner `victoriametrics`, `mosquitto`, `app` und `backup` anlegen (Schritt 2), dann Projekt → Aktion → Erstellen.
 - **Ein Container startet immer wieder neu:** Container → Container anklicken → **Protokoll**. MQTT-Broker: Passwort steht noch auf `bitte-aendern`. App: meist ein Tippfehler in den Einstellungen (z. B. `HOFWATT_FAKTOR_Z2: "40,0"` statt `"40"`), das Protokoll nennt die Zeile.
 - **Einstellungen lassen sich in der App nicht speichern („Ändern ist ausgeschaltet“):** `HOFWATT_EINSTELLUNGEN_PIN` steht noch auf `bitte-aendern`.
 - **App zeigt „Zähler … sendet gerade keine Daten“:** Lesekopf hat kein WLAN/Strom oder sitzt nicht richtig. Tasmota-Weboberfläche des Kopfs öffnen.
