@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hofwatt import main, store
-from hofwatt.config import ConfigError, load_settings
+from hofwatt.config import ConfigError, load_settings, with_editable
 from hofwatt.periods import TZ, period, same_span_end, shift, ts_of
 from hofwatt.series import clean
 from hofwatt.service import Service
@@ -643,3 +643,34 @@ def test_old_gap_is_estimated_after_a_later_meter_swap():
     svc = service_at(samples, datetime(2026, 10, 20, 12, tzinfo=TZ), changes=change)
     day = asyncio.run(svc.overview("day", date(2026, 10, 8)))["totals"]
     assert day["ueber"] is not None and abs(day["ueber"] - 240) < 5 and day["estimated"]
+
+
+@pytest.mark.parametrize("query", ["akku", "rejected", "alerts"])
+def test_saving_during_a_calculation_does_not_leave_old_results(query):
+    swap_at = ts_of(date(2026, 10, 12), 10)
+    samples, old = _swap_samples(swap_at)
+    new = {"tarife": {"strompreis_ct": 99},
+           "zaehlertausch": [{"zaehler": "z1", "ab": "2026-10-12T10:00", "alt": old, "neu": {"bezug_kwh": 0.5, "einspeisung_kwh": 0.5}}]}
+    svc = service_at(samples, datetime(2026, 10, 13, 11, 42, tzinfo=TZ))
+    svc.vm.instant, svc.vm.range = (_slow(f) for f in (svc.vm.instant, svc.vm.range))
+
+    async def run():
+        running = asyncio.create_task(getattr(svc, query)())
+        await asyncio.sleep(0.005)  # mitten in der Berechnung speichert jemand
+        svc.apply(with_editable(svc.s, store.parse(new)))
+        await running
+        return getattr(svc, f"_{query}"), await getattr(svc, query)()
+
+    cached, after = asyncio.run(run())
+    assert cached is None
+    if query == "akku":
+        assert after["defaults"]["price_ct"] == 99
+    if query == "rejected":
+        assert after == []
+
+
+def _slow(f):
+    async def call(*args):
+        await asyncio.sleep(0.02)
+        return await f(*args)
+    return call

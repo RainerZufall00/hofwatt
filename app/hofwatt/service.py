@@ -252,12 +252,14 @@ class Service:
         now = self.now()
         if self._rejected and now - self._rejected[0] < CHECK_CACHE_SECONDS:
             return self._rejected[1]
+        settings = self.s
         c = await self.counters(now - CHECK_DAYS * 86400, now)
         bad = sorted({
             z for (z, _), counter in c.items()
             if counter.last_raw is not None and (counter.last_known is None or counter.last_raw - counter.last_known > REJECTED_AFTER)
         })
-        self._rejected = (now, bad)
+        if self.s is settings:  # wurde währenddessen gespeichert, ist das Ergebnis schon veraltet
+            self._rejected = (now, bad)
         return bad
 
     async def alerts(self) -> dict:
@@ -265,6 +267,7 @@ class Service:
         now = self.now()
         if self._alerts and now - self._alerts[0] < CHECK_CACHE_SECONDS:
             return self._alerts[1]
+        settings = self.s
         first = await self.first_data()
         days = (now - first) / 86400 if first is not None else 0
         if days < alerts.MIN_DAYS:
@@ -283,15 +286,17 @@ class Service:
                 hours.append(alerts.Hour(t, lt.date(), lt.hour, vals[("z1", "bezug_kwh")], vals[("z1", "einspeisung_kwh")],
                                          vals[("z2", "bezug_kwh")], vals[("z2", "einspeisung_kwh")]))
             last_night = today if local(now).hour >= 4 else today - timedelta(days=1)
-            result = {"active": True, "items": alerts.find(hours, today, last_night, self.s.editable.tarife.strompreis_ct)}
-        self._alerts = (now, result)
+            result = {"active": True, "items": alerts.find(hours, today, last_night, settings.editable.tarife.strompreis_ct)}
+        if self.s is settings:
+            self._alerts = (now, result)
         return result
 
     async def akku(self) -> dict:
         now = self.now()
         if self._akku and now - self._akku[0] < AKKU_CACHE_SECONDS:
             return self._akku[1]
-        e = self.s.editable
+        settings = self.s
+        e = settings.editable
         defaults = {
             "price_ct": e.tarife.strompreis_ct,
             "feedin_ct": e.tarife.einspeiseverguetung_ct,
@@ -333,5 +338,6 @@ class Service:
             "ueber": deltas(("z1", "einspeisung_kwh")),
             "defaults": defaults,
         }
-        self._akku = (now, result)
+        if self.s is settings:
+            self._akku = (now, result)
         return result
