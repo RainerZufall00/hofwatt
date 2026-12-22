@@ -98,7 +98,9 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
       const q = new URLSearchParams({ unit: st.unit, ...(st.date ? { date: st.date } : {}) });
       const data = await HW.api(`/api/overview?${q}`);
       if (seq !== loadSeq) return;
-      st.data = data; st.date = data.date;
+      st.data = data;
+      // „Heute“ nicht als festes Datum merken, sonst bleibt die Übersicht nach Mitternacht auf gestern stehen
+      st.date = data.running && (!st.date || st.unit === 'day') ? null : data.date;
       render();
       hideBanner('overview');
     } catch (e) {
@@ -291,7 +293,7 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
     const max = Math.max(1, ...vals), today = todayStr();
     calGrid.innerHTML = blank + d.buckets.map((b, i) => {
       const date = `${key}-${pad(i + 1)}`, off = b.future || b.nodata, v = vals[i];
-      const cls = ['cal-day', date === today ? 'is-today' : '', st.unit === 'day' && date === st.date ? 'is-selected' : ''].join(' ');
+      const cls = ['cal-day', date === today ? 'is-today' : '', st.unit === 'day' && date === (st.date || today) ? 'is-selected' : ''].join(' ');
       const bg = off ? '' : ` style="background:rgba(42,90,160,${(0.06 + 0.5 * v / max).toFixed(3)})"`;
       return `<button class="${cls}" data-date="${date}"${off ? ' disabled' : ''}${bg} aria-label="${b.label}${off ? '' : `: ${HW.energyStr(v)} eingespeist`}"><b>${i + 1}</b>${off ? '' : `<small>${HW.num(v)}</small>`}</button>`;
     }).join('');
