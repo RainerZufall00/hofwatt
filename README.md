@@ -202,7 +202,7 @@ Der Dienst `backup` sichert jede Nacht um 2:30 Uhr nach `docker/hofwatt/backup/`
 | Ordner | Inhalt | Aufbewahrung |
 |---|---|---|
 | `voll/` | kompletter, verlustfreier Export (für `restore.sh`) | 14 Tage |
-| `monat/` | Stand am Monatsersten | 12 Monate |
+| `monat/` | erster Stand des Monats | 12 Monate |
 | `csv/<Jahr>/` | eine lesbare CSV-Datei pro Tag (Zeit in UTC); fehlt eine, wird sie bis zu 7 Tage später nachgeholt | für immer |
 | `voll/*.einstellungen.json` | Einstellungen der App (Preise, PV-Anlagen, Zählertausch) | 14 Tage |
 

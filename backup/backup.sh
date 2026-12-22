@@ -3,7 +3,7 @@
 #   docker compose exec backup /usr/local/bin/backup.sh
 #
 # /backup/voll/hofwatt-JJJJ-MM-TT.native.gz   verlustfreier Komplett-Export (für restore.sh), rotiert
-# /backup/monat/hofwatt-JJJJ-MM.native.gz     Stand am Monatsersten, rotiert
+# /backup/monat/hofwatt-JJJJ-MM.native.gz     erster Stand des Monats, rotiert
 # /backup/csv/JJJJ/hofwatt-JJJJ-MM-TT.csv.gz  lesbare Tagesdatei (Vortag, fehlende der letzten 7 Tage werden nachgeholt), wird nie gelöscht
 # /backup/voll/hofwatt-JJJJ-MM-TT.einstellungen.json  Einstellungen der App (Preise, PV-Anlagen, Zählertausch), rotiert
 #
@@ -47,8 +47,10 @@ fi
 mv "$tmp" "$DIR/voll/hofwatt-$today.native.gz"
 log "Voll-Export $(du -h "$DIR/voll/hofwatt-$today.native.gz" | cut -f1)"
 
-if [ "$(date +%d)" = "01" ]; then
-  cp "$DIR/voll/hofwatt-$today.native.gz" "$DIR/monat/hofwatt-$(date +%Y-%m).native.gz"
+monthly="$DIR/monat/hofwatt-$(date +%Y-%m).native.gz"
+if [ ! -f "$monthly" ]; then  # normalerweise am 1.; war die NAS da aus, am nächsten Tag
+  cp "$DIR/voll/hofwatt-$today.native.gz" "$DIR/voll/.monat.tmp"
+  mv "$DIR/voll/.monat.tmp" "$monthly"
 fi
 
 # 2) CSV je Tag (Ortszeit), für Excel & Co. Tage ohne Messwerte bekommen keine Datei und werden später erneut versucht.
