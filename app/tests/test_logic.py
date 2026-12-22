@@ -539,3 +539,11 @@ def test_alert_winter_day_without_full_feed_in():
     # Winter: Zähler 1 hat kaum Überschuss (hoher Verbrauch), Zähler 2 gestern ganz ohne Ertrag (Schnee oder Ausfall)
     res, ids = alert_ids(farm_samples(40, now=winter, change=lambda dt: (0.1, 0 if dt.date() == yesterday else 0.3, 0)), now=winter)
     assert ids == ["z2_aus"] and "Schnee" in res["items"][0]["text"]
+
+
+def test_many_ranges_do_not_block_the_app(api):
+    """CVE-2025-62727: Tausende Teilbereiche in einem Range-Header kosteten Sekunden Rechenzeit je Anfrage."""
+    client, _ = api
+    header = "bytes=" + ",".join(f"{2 * i}-{2 * i}" for i in range(2000))
+    assert client.get("/app.js", headers={"Range": header}).status_code != 206  # nicht einzeln beantwortet
+    assert client.get("/app.js", headers={"Range": "bytes=0-9"}).status_code == 206
