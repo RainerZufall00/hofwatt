@@ -343,7 +343,7 @@ App: http://localhost:8080 · Datenbank: http://localhost:8428/vmui
 Tests:
 
 ```bash
-docker run --rm -v "$PWD/app":/app -w /app python:3.12-slim sh -c "pip install -q -r requirements.txt pytest && python -m pytest -q tests"
+docker run --rm -v "$PWD":/hofwatt -w /hofwatt/app python:3.12-slim sh -c "pip install -q -r requirements.txt pytest pyyaml && python -m pytest -q tests"
 ```
 
 App-Icons neu erzeugen: `python3 scripts/make_icons.py`
