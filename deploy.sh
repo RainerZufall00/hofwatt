@@ -12,6 +12,7 @@ say() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ -f .env ] || fail ".env fehlt. Vorlage kopieren und anpassen: cp .env.example .env"
+[ -z "$(tail -c 1 .env)" ] || echo >> .env  # letzte Zeile abschließen, sonst klebt ein neuer Eintrag daran
 env_get() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true; }
 DATA=$(env_get HOFWATT_DATA); DATA=${DATA:-./data}
 APP_PORT=$(env_get APP_PORT); APP_PORT=${APP_PORT:-8080}
