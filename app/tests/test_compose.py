@@ -49,3 +49,9 @@ def test_synology_compose_repeated_values_match():
         assert env["telegraf"][k] == env["app"][k], k
     key = next(c for c in syn["victoriametrics"]["command"] if c.startswith("-deleteAuthKey="))
     assert key.split("=", 1)[1] == env["backup"]["VM_DELETE_KEY"]
+
+
+def test_database_port_is_not_open_to_the_network():
+    """VictoriaMetrics nimmt Messwerte ohne Anmeldung an – der Port gehört ohne ausdrückliche Wahl nur der NAS selbst."""
+    assert services("synology/docker-compose.yml")["victoriametrics"]["ports"] == ["127.0.0.1:8428:8428"]
+    assert '- "${VM_BIND:-127.0.0.1}:${VM_PORT:-8428}:8428"' in (ROOT / "docker-compose.yml").read_text()

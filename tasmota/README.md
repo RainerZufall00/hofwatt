@@ -32,7 +32,7 @@ In der Tasmota-Hauptseite müssen Bezug, Einspeisung und Leistung erscheinen. Da
 
 1. **Zählerstand vergleichen:** Der Wert „Bezug“ in Tasmota muss exakt der Anzeige 1.8.0 am Zähler entsprechen (ohne Faktor).
 2. **Vorzeichen der Leistung prüfen:** Bei Einspeisung sollte `Leistung` **negativ** sein, bei Bezug positiv. Ist es bei einem Zähler umgekehrt, in der Projekt-Konfiguration eintragen: `HOFWATT_LEISTUNG_INVERTIERT: "z2"` (bzw. `"z1"` oder `"z1,z2"`) bei telegraf und bei app, dann das Projekt neu erstellen.
-3. **Telegraf/Datenbank:** `http://<synology>:8428/api/v1/query?query=strom_bezug_kwh_roh` muss den Display-Wert zeigen.
+3. **Telegraf/Datenbank:** In der App muss bei den Zählerständen hinter „Display:“ der Wert vom Zähler stehen.
 4. **Wandlerfaktor prüfen (nach ein bis zwei Tagen):** Die Tageswerte in der App müssen zur Anlage passen – 40 kWp Volleinspeisung liefern im Winter etwa 10–60 kWh am Tag, im Sommer höchstens etwa 250 kWh. Rund 50-mal zu viel heißt: Das Display zeigt schon echte Werte, Faktor 1 eintragen. Ein falscher Faktor lässt sich jederzeit in der Projekt-Konfiguration korrigieren, die App rechnet dann alle Daten neu (siehe ZAEHLERWECHSEL.md).
 
 Ohne PIN zeigt der Zähler keine Leistung (16.7.0) und ggf. gerundete Zählerstände. Die PIN gibt es beim Messstellenbetreiber; eingegeben wird sie mit der Taschenlampe an der optischen Schnittstelle.

@@ -36,7 +36,7 @@ Hofwatt besteht aus fünf Docker-Containern, die als **Projekt im Container Mana
 |---|---|---|---|
 | `mosquitto` | MQTT-Broker, empfängt die Werte der Leseköpfe | `ghcr.io/rainerzufall00/hofwatt-mosquitto` | `1883` |
 | `telegraf` | liest MQTT und schreibt in die Datenbank | `ghcr.io/rainerzufall00/hofwatt-telegraf` | – |
-| `victoriametrics` | Zeitreihendatenbank, hält alle Messwerte | `victoriametrics/victoria-metrics` | `8428` |
+| `victoriametrics` | Zeitreihendatenbank, hält alle Messwerte | `victoriametrics/victoria-metrics` | `8428` (nur auf der NAS selbst) |
 | `app` | die Hofwatt-App | `ghcr.io/rainerzufall00/hofwatt-app` | `8080` |
 | `backup` | nächtliches Backup | `ghcr.io/rainerzufall00/hofwatt-backup` | – |
 
@@ -56,7 +56,7 @@ Die Unterordner werden in Schritt 2 angelegt.
 
 1. **DSM 7.2 oder neuer**, im **Paket-Zentrum** den **Container Manager** installieren.
 2. **Feste IP für die NAS:** im Router (z. B. Fritzbox → Heimnetz → Netzwerk → Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“). Die Leseköpfe senden an diese Adresse.
-3. **Ports:** Hofwatt braucht 8080 (App), 8428 (Datenbank) und 1883 (MQTT). Läuft auf der NAS schon ein anderer MQTT-Broker (z. B. von Home Assistant) oder etwas auf 8080, in Schritt 3 nur die **linke** Zahl ändern (z. B. `"1884:1883"`) und den Port später auch in Tasmota eintragen.
+3. **Ports:** Hofwatt braucht 8080 (App), 1883 (MQTT) und nur auf der NAS selbst 8428 (Datenbank). Läuft auf der NAS schon ein anderer MQTT-Broker (z. B. von Home Assistant) oder etwas auf 8080, in Schritt 3 nur die **linke** Zahl ändern (z. B. `"1884:1883"`) und den Port später auch in Tasmota eintragen.
 
 ### 2. Ordner anlegen
 
@@ -94,7 +94,7 @@ Der Container Manager lädt jetzt die Images (beim ersten Mal 2–5 Minuten) und
 
 Startet ein Container immer wieder neu: **Container → Container anklicken → Protokoll**. Dort steht die Ursache, z. B. beim MQTT-Broker „MQTT_PASSWORD … steht noch auf bitte-aendern“.
 
-**Firewall:** Ist in DSM die Firewall aktiv (Systemsteuerung → Sicherheit → Firewall), die Ports 8080 und 1883 für das Heimnetz freigeben, 8428 nur, wenn Grafana o. Ä. von einem anderen Gerät zugreifen soll.
+**Firewall:** Ist in DSM die Firewall aktiv (Systemsteuerung → Sicherheit → Firewall), die Ports 8080 und 1883 für das Heimnetz freigeben, 8428 nur, wenn Grafana o. Ä. von einem anderen Gerät zugreifen soll (siehe [Daten ohne die App nutzen](#daten-ohne-die-app-nutzen)).
 
 ### 5. Einstellungen in der App
 
@@ -230,7 +230,12 @@ Das Skript fragt vor dem Einspielen nach (`ja` eintippen). Ein Backup von woande
 
 ## Daten ohne die App nutzen
 
-Die Datenbank ist im Heimnetz unter `http://<NAS-IP>:8428` erreichbar (Port `VM_PORT`). Lesen geht ohne Passwort, Löschen nur mit dem Schlüssel `VM_DELETE_KEY` aus der Projekt-Konfiguration.
+Die Datenbank ist zunächst nur auf der NAS selbst erreichbar: per SSH unter `http://localhost:8428` (Port `VM_PORT`). Lesen **und Schreiben** gehen dort ohne Passwort, Löschen nur mit dem Schlüssel `VM_DELETE_KEY` aus der Projekt-Konfiguration.
+
+Für den Zugriff von anderen Geräten oder Containern (Grafana, Export am PC) den Port öffnen – danach kann ihn aber jedes Gerät im Heimnetz nutzen, auch um falsche Messwerte zu schreiben:
+
+- **Container Manager:** in der Projekt-Konfiguration bei victoriametrics aus `"127.0.0.1:8428:8428"` `"8428:8428"` machen und das Projekt neu erstellen.
+- **Installation per SSH:** in der `.env` `VM_BIND=0.0.0.0` setzen, dann `./deploy.sh`.
 
 **Messreihen** (Tag `zaehler` = `z1` oder `z2`):
 
@@ -243,7 +248,7 @@ strom_leistung_w_roh       strom_leistung_w              # + Bezug, − Einspeis
 - `*_roh` sind die **Display-Werte** – sie stimmen immer und sind die Grundlage der App.
 - Die Reihen ohne `_roh` sind beim Speichern mit dem damals eingetragenen Faktor multipliziert (bequem für Grafana). Wurde der Faktor später korrigiert oder ein Zähler getauscht, stimmen sie für die Zeit davor nicht bzw. machen beim Tausch einen Sprung. Für genaue Auswertungen über lange Zeiträume daher `*_roh` × Faktor nehmen.
 
-**Alles als CSV exportieren** (z. B. für Excel):
+**Alles als CSV exportieren** (z. B. für Excel; auf der NAS selbst `localhost` statt `<NAS-IP>`):
 
 ```bash
 curl -G 'http://<NAS-IP>:8428/api/v1/export/csv' --data-urlencode 'match[]={__name__=~"strom_.*"}' --data-urlencode 'format=__name__,zaehler,__timestamp__:rfc3339,__value__' > hofwatt.csv
@@ -259,7 +264,7 @@ Mengen für einen Zeitraum immer als **Differenz der Zählerstände** berechnen 
 
 ### Grafana anbinden
 
-Grafana (z. B. als eigener Container) → **Verbindungen → Datenquelle hinzufügen → Prometheus**, URL `http://<NAS-IP>:8428`. Beispielabfragen:
+Zuerst den Port der Datenbank öffnen (siehe oben). Dann in Grafana (z. B. als eigener Container) → **Verbindungen → Datenquelle hinzufügen → Prometheus**, URL `http://<NAS-IP>:8428`. Beispielabfragen:
 
 - Einspeisung pro Stunde: `increase(strom_einspeisung_kwh[1h])`
 - Leistung: `strom_leistung_w`
@@ -274,6 +279,7 @@ Im Container Manager stehen sie in der Projekt-Konfiguration bei den Zeilen mit 
 |---|---|
 | `HOFWATT_DATA` | nur `.env`: Ablage für Datenbank, Backups, MQTT und die Einstellungen der App (SSH-Installation: `/volume1/docker/hofwatt-data`) |
 | `APP_PORT`, `VM_PORT`, `MQTT_PORT` | nur `.env`: Ports auf der NAS |
+| `VM_BIND` | nur `.env`: wer die Datenbank erreicht – `127.0.0.1` (Vorgabe) nur die NAS selbst, `0.0.0.0` das ganze Heimnetz |
 | `MQTT_USER`, `MQTT_PASSWORD` | Zugang zum eigenen MQTT-Broker (Leseköpfe + Telegraf) |
 | `VM_DELETE_KEY` | Schlüssel zum Löschen in der Datenbank (nötig für `restore.sh --leeren`); `deploy.sh` legt ihn selbst an |
 | `HOFWATT_FAKTOR_Z1`, `HOFWATT_FAKTOR_Z2` | aktuelle Wandlerfaktoren; eine Korrektur wirkt auf alle Daten |

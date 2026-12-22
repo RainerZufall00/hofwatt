@@ -51,7 +51,7 @@ services:
       - -dedup.minScrapeInterval=1ms  # gleiche Zeitstempel nur einmal speichern (sicherer Restore)
       - -deleteAuthKey=${VM_DELETE_KEY:-}  # Löschen nur mit Schlüssel (Lesen bleibt im Heimnetz offen); deploy.sh legt ihn an
     ports:
-      - "${VM_PORT:-8428}:8428"
+      - "${VM_BIND:-127.0.0.1}:${VM_PORT:-8428}:8428"  # Schreiben geht ohne Passwort: nur auf der NAS selbst, siehe .env.example
     volumes:
       - ${HOFWATT_DATA:-./data}/victoriametrics:/storage
 

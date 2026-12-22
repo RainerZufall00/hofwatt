@@ -58,7 +58,9 @@ services:
       # Beliebige lange Zeichenfolge aus Buchstaben und Ziffern. Gleich wie VM_DELETE_KEY bei backup.
       - "-deleteAuthKey=bitte-aendern-lange-zeichenfolge"
     ports:
-      - "8428:8428"
+      # Nur auf der NAS selbst erreichbar, denn Messwerte schreiben geht ohne Passwort. Soll z. B. Grafana von einem
+      # anderen Geraet oder Container zugreifen, daraus "8428:8428" machen.
+      - "127.0.0.1:8428:8428"
     volumes:
       - ./victoriametrics:/storage
 
