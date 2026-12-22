@@ -7,7 +7,8 @@
 # /backup/csv/JJJJ/hofwatt-JJJJ-MM-TT.csv.gz  lesbare Tagesdatei (Vortag, fehlende der letzten 7 Tage werden nachgeholt), wird nie gelöscht
 # /backup/voll/hofwatt-JJJJ-MM-TT.einstellungen.json  Einstellungen der App (Preise, PV-Anlagen, Zählertausch), rotiert
 #
-# Ist die Datenbank nicht erreichbar, bricht das Skript ab: Es entsteht keine leere Datei und es wird nichts rotiert.
+# Ist die Datenbank nicht erreichbar oder plötzlich leer, bricht das Skript ab: Es entsteht keine leere Datei und es wird
+# nichts rotiert. Ist sie viel kleiner als bisher, bleiben die alten Backups ebenfalls liegen.
 set -euo pipefail
 
 VM_URL="${VM_URL:-http://victoriametrics:8428}"
@@ -35,6 +36,14 @@ fi
 # 1) Komplett-Export im VictoriaMetrics-Format
 tmp="$DIR/voll/.hofwatt-$today.native.gz.tmp"
 curl -fsS --get "$VM_URL/api/v1/export/native" --data-urlencode "match[]=$MATCH" | gzip -6 > "$tmp"
+if [ "$(gunzip -c "$tmp" 2>/dev/null | head -c 17 | wc -c)" -le 16 ]; then  # 16 Byte = nur der Kopf, keine Messwerte
+  if [ -n "$(ls "$DIR"/voll/hofwatt-*.native.gz "$DIR"/monat/hofwatt-*.native.gz 2>/dev/null)" ]; then
+    log "Die Datenbank ist leer, frühere Backups sind es nicht. Ist der Ordner der Datenbank richtig eingebunden?"
+    exit 1
+  fi
+  log "noch keine Messwerte – kein Backup nötig"
+  exit 0
+fi
 mv "$tmp" "$DIR/voll/hofwatt-$today.native.gz"
 log "Voll-Export $(du -h "$DIR/voll/hofwatt-$today.native.gz" | cut -f1)"
 
@@ -63,7 +72,13 @@ for n in 1 2 3 4 5 6 7; do
   log "CSV $day"
 done
 
-# 3) Rotation
+# 3) Rotation. Messwerte werden nur mehr – schrumpft der Export auf weniger als die Hälfte, stimmt etwas nicht.
+size=$(wc -c < "$DIR/voll/hofwatt-$today.native.gz")
+largest=$(ls -lS "$DIR"/voll/hofwatt-*.native.gz | awk 'NR == 1 { print $5 }')
+if [ $((size * 2)) -lt "$largest" ]; then
+  log "WARNUNG: Der Export ist viel kleiner als frühere ($size statt $largest Byte), alte Backups werden deshalb nicht gelöscht. Ist der Ordner der Datenbank richtig eingebunden? Falls das so gewollt ist, die alten Dateien in voll/ von Hand löschen."
+  exit 0
+fi
 ls -1t "$DIR/voll"/hofwatt-*.native.gz 2>/dev/null | tail -n +$((KEEP_DAILY + 1)) | xargs -r rm -f || true  # leerer Ordner ist kein Fehler
 ls -1t "$DIR/voll"/hofwatt-*.einstellungen.json 2>/dev/null | tail -n +$((KEEP_DAILY + 1)) | xargs -r rm -f || true
 ls -1t "$DIR/monat"/hofwatt-*.native.gz 2>/dev/null | tail -n +$((KEEP_MONTHLY + 1)) | xargs -r rm -f || true  # leerer Ordner ist kein Fehler

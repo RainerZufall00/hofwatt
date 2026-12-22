@@ -206,7 +206,7 @@ Der Dienst `backup` sichert jede Nacht um 2:30 Uhr nach `docker/hofwatt/backup/`
 | `csv/<Jahr>/` | eine lesbare CSV-Datei pro Tag (Zeit in UTC); fehlt eine, wird sie bis zu 7 Tage später nachgeholt | für immer |
 | `voll/*.einstellungen.json` | Einstellungen der App (Preise, PV-Anlagen, Zählertausch) | 14 Tage |
 
-Ist die Datenbank beim Backup nicht erreichbar, bricht es ab (Meldung im Log von `backup`): Es entsteht keine leere Datei und die vorhandenen Backups bleiben erhalten.
+Ist die Datenbank beim Backup nicht erreichbar oder plötzlich leer, bricht es ab (Meldung im Log von `backup`): Es entsteht keine leere Datei und die vorhandenen Backups bleiben erhalten. Ist sie viel kleiner als bisher, entsteht ein Backup, alte werden aber nicht mehr gelöscht.
 
 **Hyper Backup:** den Ordner `docker/hofwatt/backup` sichern – **nicht** `docker/hofwatt/victoriametrics`, denn die laufende Datenbank lässt sich so nicht konsistent kopieren.
 

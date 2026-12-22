@@ -125,3 +125,13 @@ def test_monthly_backup_is_made_up_for(backup):
     before = monthly.read_bytes()
     assert backup.run(export=os.urandom(20000)).returncode == 0
     assert monthly.read_bytes() == before  # bleibt der erste Stand des Monats
+
+
+def test_new_small_database_does_not_push_out_old_backups(backup):
+    """Falsch eingebundener Ordner: Die Datenbank beginnt neu und füllt sich nur langsam wieder."""
+    old = [backup.old(days) for days in range(1, 15)]
+    r = backup.run(export=os.urandom(3000))
+    assert r.returncode == 0 and "WARNUNG" in r.stdout and "kleiner" in r.stdout
+    assert all(f.exists() for f in old)
+    r = backup.run()
+    assert "kleiner" not in r.stdout and not old[-1].exists() and old[0].exists()  # sonst wie bisher: 14 bleiben
