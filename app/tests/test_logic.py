@@ -584,3 +584,33 @@ def test_settings_page_shows_whether_deleting_is_protected(api):
     assert client.get("/api/settings").json()["fixed"]["loeschen_offen"] is False
     main.app.state.service.vm.open = True
     assert client.get("/api/settings").json()["fixed"]["loeschen_offen"] is True
+
+
+PIN = {"X-Hofwatt-Pin": "123456"}
+
+
+def test_absurd_settings_are_rejected_when_saving(api):
+    client, path = api
+    stand = {"bezug_kwh": 1, "einspeisung_kwh": 1}
+    swap = {"zaehler": "z1", "ab": "2026-10-12T10:00", "alt": stand, "neu": stand}
+    for body, loc in [
+        ({"anlagen": [{**PLANTS[0], "inbetriebnahme": "9990-01-01", "eeg_ende": None}]}, "anlagen.0.inbetriebnahme"),
+        ({"anlagen": [{**PLANTS[0], "inbetriebnahme": "0203-01-01", "eeg_ende": None}]}, "anlagen.0.inbetriebnahme"),
+        ({"zaehlertausch": [{**swap, "ab": "0026-10-12T10:00"}]}, "zaehlertausch.0.ab"),
+        ({"zaehlertausch": [{**swap, "alt": {**stand, "bezug_kwh": "inf"}}]}, "zaehlertausch.0.alt.bezug_kwh"),
+        ({"zaehlertausch": [{**swap, "neu": {**stand, "einspeisung_kwh": "1e999"}}]}, "zaehlertausch.0.neu.einspeisung_kwh"),
+    ]:
+        r = client.put("/api/settings", json=body, headers=PIN)
+        assert r.status_code == 422 and [e["loc"] for e in r.json()["errors"]] == [loc] and not path.exists(), body
+    ok = {"anlagen": [{**PLANTS[0], "inbetriebnahme": "2004-06-30", "eeg_ende": None}], "zaehlertausch": [swap]}
+    assert client.put("/api/settings", json=ok, headers=PIN).status_code == 200
+
+
+def test_absurd_settings_already_saved_do_not_break_the_app(api):
+    """Früher ließ sich ein Tippfehler wie „9990“ speichern – die Datei muss weiter lesbar sein."""
+    client, path = api
+    path.write_text(json.dumps({"anlagen": [{**PLANTS[0], "inbetriebnahme": "9990-01-01", "eeg_ende": None}]}))
+    svc = main.app.state.service
+    svc.apply(load_settings({"HOFWATT_EINSTELLUNGEN": str(path), "HOFWATT_EINSTELLUNGEN_PIN": "123456"}))
+    assert client.get("/api/akku").status_code == 200
+    assert client.get("/api/settings").status_code == 200

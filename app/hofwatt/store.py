@@ -6,6 +6,7 @@ in der Docker-Konfiguration, weil Telegraf sie braucht.
 """
 
 import json
+import math
 import os
 import shutil
 from datetime import date, datetime, timedelta
@@ -54,7 +55,7 @@ class Anlage(_Model):
 
     @property
     def ende(self) -> date:
-        return self.eeg_ende or date(self.inbetriebnahme.year + 20, 12, 31)
+        return self.eeg_ende or date(min(self.inbetriebnahme.year + 20, 9999), 12, 31)
 
 
 class Akku(_Model):
@@ -189,12 +190,26 @@ def parse(data) -> Einstellungen:
 
 
 def check_for_save(e: Einstellungen, now: int) -> None:
-    """Zusätzliche Prüfung beim Speichern: Ein Tausch in der Zukunft ist fast immer ein Tippfehler."""
+    """Zusätzliche Prüfung beim Speichern: fast immer Tippfehler. Nicht in den Modellen, damit eine schon gespeicherte
+    Datei lesbar bleibt und die App startet."""
     limit = datetime.fromtimestamp(now, TZ).replace(tzinfo=None) + timedelta(days=1)
-    errors = [
-        {"loc": f"zaehlertausch.{i}.ab", "feld": f"Zählertausch {i + 1} › Zeitpunkt", "text": "liegt in der Zukunft"}
-        for i, t in enumerate(e.zaehlertausch) if t.ab > limit
-    ]
+    errors = []
+
+    def error(loc: str, feld: str, text: str) -> None:
+        errors.append({"loc": loc, "feld": feld, "text": text})
+
+    for i, a in enumerate(e.anlagen):
+        if not 1980 <= a.inbetriebnahme.year <= limit.year + 10:
+            error(f"anlagen.{i}.inbetriebnahme", f"PV-Anlage {i + 1} › Inbetriebnahme", "ist kein sinnvolles Jahr")
+    for i, t in enumerate(e.zaehlertausch):
+        if t.ab > limit:
+            error(f"zaehlertausch.{i}.ab", f"Zählertausch {i + 1} › Zeitpunkt", "liegt in der Zukunft")
+        elif t.ab.year < 2000:
+            error(f"zaehlertausch.{i}.ab", f"Zählertausch {i + 1} › Zeitpunkt", "ist kein sinnvolles Jahr")
+        for teil in ("alt", "neu"):
+            for feld, wert in (getattr(t, teil) or ()):
+                if not math.isfinite(wert):
+                    error(f"zaehlertausch.{i}.{teil}.{feld}", f"Zählertausch {i + 1} › {LABELS[teil]} › {LABELS[feld]}", "ist keine Zahl")
     if errors:
         raise SettingsError(errors)
 
