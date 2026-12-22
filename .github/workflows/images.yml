@@ -1,5 +1,6 @@
 # Baut die Images von App, Backup, Mosquitto und Telegraf (je mit eigener Konfiguration) und legt sie in die
 # GitHub Container Registry (ghcr.io). Die NAS lädt sie nur noch (Container Manager oder ./deploy.sh), statt selbst zu bauen.
+# Einmal im Monat werden sie ohne Änderung neu gebaut, damit Sicherheitsupdates der Basis-Images ankommen.
 # Tags: sha-<commit> für jeden Stand (zum Zurückrollen), latest für den neuesten Stand auf main,
 # bei einem Git-Tag (Release, z. B. 0.9) zusätzlich der Tag-Name.
 name: Images
@@ -8,6 +9,8 @@ on:
   push:
     branches: [main, "claude/**"]
     tags: ["*"]
+  schedule:
+    - cron: "17 3 2 * *"  # monatlich neu bauen, damit Sicherheitsupdates der Basis-Images ankommen
   workflow_dispatch:
 
 permissions:
@@ -55,6 +58,8 @@ jobs:
           context: ${{ matrix.image }}
           platforms: linux/amd64  # Synology DS220+ (Intel)
           push: true
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}  # sonst kämen die Pakete wieder aus dem Cache
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
