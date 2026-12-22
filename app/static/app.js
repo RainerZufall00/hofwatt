@@ -78,7 +78,9 @@ const HW = (() => {
     });
   }
 
-  return { num, energy, energyStr, power, eur, dateStr, timeStr, api, el, niceStep, renderBars };
+  const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  return { num, energy, energyStr, power, eur, dateStr, timeStr, api, el, niceStep, renderBars, esc };
 })();
 
 // ---------- Übersicht ----------

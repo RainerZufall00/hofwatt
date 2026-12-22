@@ -5,7 +5,7 @@ window.HWSettings = (() => {
   const METER = { z1: 'Zähler 1 (Überschuss)', z2: 'Zähler 2 (Volleinspeisung)' };
   const ART = { zaehler: 'Zählertausch', wandler: 'Wandlertausch', beides: 'Zähler- und Wandlertausch' };
 
-  const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const { esc } = HW;
   const clone = o => JSON.parse(JSON.stringify(o));
   const get = (o, path) => path.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
   const put = (o, path, v) => { const ks = path.split('.'), last = ks.pop(); ks.reduce((x, k) => x[k], o)[last] = v; };

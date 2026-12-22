@@ -241,7 +241,7 @@ window.HWAkku = (() => {
         : s.payback <= N * 0.6 ? ` Nach etwa ${years(s.payback, true)} wäre er bezahlt – <b>das lohnt sich voraussichtlich.</b>`
         : ` Nach etwa ${years(s.payback, true)} wäre er bezahlt – <b>knapp:</b> etwas andere Preise oder ein schlechteres Jahr können das Ergebnis drehen.`;
       if (ending.length) {
-        const names = ending.map(q => `${q.name} ${q.end.slice(0, 4)}`);
+        const names = ending.map(q => `${HW.esc(q.name)} ${q.end.slice(0, 4)}`);
         const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}` : names[0];
         sentence += ` Eingerechnet ist, dass die EEG-Vergütung endet (${list}): Danach bringt der Überschuss nur noch ${HW.num(p.post, 1)} ct, gespeicherter Strom wird wertvoller.`;
       }
