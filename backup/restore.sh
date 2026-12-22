@@ -9,6 +9,9 @@ set -eu
 VM="${VM_URL:-http://victoriametrics:8428}"
 file=${1:-}
 [ -f "$file" ] || { echo "Aufruf: restore.sh <datei.native.gz> [--leeren]"; echo "Vorhandene Backups:"; ls /backup/voll /backup/monat 2>/dev/null | grep native; exit 1; }
+# Erst prüfen, dann fragen und löschen: Mit einer beschädigten Datei wären sonst alle Messwerte weg.
+gzip -t "$file" || { echo "Das Backup ist beschädigt oder unvollständig – nichts geändert. Bitte eine andere Datei nehmen."; exit 1; }
+[ "$(gunzip -c "$file" 2>/dev/null | head -c 17 | wc -c)" -gt 16 ] || { echo "Das Backup enthält keine Messwerte – nichts geändert."; exit 1; }  # 16 Byte = nur der Kopf
 curl -fsS "$VM/health" >/dev/null || { echo "VictoriaMetrics unter $VM nicht erreichbar."; exit 1; }
 
 count() { curl -fsS --get "$VM/api/v1/query" --data-urlencode 'query=sum(count_over_time({__name__=~"strom_.*"}[36500d]))' | grep -o '"[0-9]*"]' | tr -d '"]' || echo 0; }

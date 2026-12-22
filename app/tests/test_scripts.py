@@ -85,3 +85,43 @@ def test_backup_warns_about_public_delete_key(backup):
     for key in ("bitte-aendern-lange-zeichenfolge", ""):
         r = backup.run(VM_DELETE_KEY=key)
         assert r.returncode == 0 and "WARNUNG" in r.stdout and "VM_DELETE_KEY" in r.stdout
+
+
+EMPTY = b"\0" * 16  # VictoriaMetrics schickt auch ohne Daten einen Kopf aus zwei Zeitstempeln
+
+
+def test_restore_checks_file_before_deleting(backup):
+    good = backup.old(1)
+    r, calls = backup.restore(good, "--leeren")
+    assert r.returncode == 0 and calls == ["geloescht", "importiert"]
+    broken = good.with_name("kaputt.native.gz")
+    for content in (good.read_bytes()[:9000], b"murks", gzip.compress(EMPTY)):
+        broken.write_bytes(content)
+        r, calls = backup.restore(broken, "--leeren")
+        assert r.returncode != 0 and calls == [], "darf nichts löschen"
+
+
+def test_empty_database_does_not_replace_backups(backup):
+    old = [backup.old(days) for days in range(1, 15)]
+    today = backup.voll / f"hofwatt-{date.today()}.native.gz"
+    for _ in range(3):
+        r = backup.run(export=EMPTY)
+        assert r.returncode != 0 and "FEHLER" in r.stdout and "leer" in r.stdout
+    assert all(f.exists() for f in old) and not today.exists()
+    assert not list(backup.monat.glob("*"))
+    assert backup.run().returncode == 0 and today.exists()  # sobald wieder Daten da sind, läuft es normal weiter
+
+
+def test_backup_of_fresh_installation_without_data(backup):
+    r = backup.run(export=EMPTY)
+    assert r.returncode == 0 and "FEHLER" not in r.stdout and "noch keine Messwerte" in r.stdout
+    assert not list(backup.voll.glob("*.native.gz"))
+
+
+def test_monthly_backup_is_made_up_for(backup):
+    monthly = backup.monat / f"hofwatt-{date.today():%Y-%m}.native.gz"
+    assert backup.run().returncode == 0
+    assert monthly.exists()  # auch wenn die NAS am Monatsersten aus war
+    before = monthly.read_bytes()
+    assert backup.run(export=os.urandom(20000)).returncode == 0
+    assert monthly.read_bytes() == before  # bleibt der erste Stand des Monats
