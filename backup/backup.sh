@@ -22,6 +22,10 @@ mkdir -p "$DIR/voll" "$DIR/monat" "$DIR/csv"
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') backup: $*"; }
 trap 'rc=$?; rm -f "$DIR"/voll/.*.tmp "$DIR"/csv/*/*.tmp; [ "$rc" = 0 ] || log "FEHLER – abgebrochen, bestehende Backups bleiben unverändert"' EXIT
 
+case "${VM_DELETE_KEY:-}" in
+  ""|bitte-aendern*) log "WARNUNG: Der Löschschlüssel VM_DELETE_KEY fehlt oder ist noch der öffentlich bekannte Platzhalter – wer die Datenbank erreicht, kann alle Messwerte löschen. Bei victoriametrics (-deleteAuthKey) und backup dieselbe eigene Zeichenfolge eintragen." ;;
+esac
+
 # 0) Einstellungen der App (klein, unabhängig von der Datenbank)
 if [ -f /appdata/einstellungen.json ]; then
   cp /appdata/einstellungen.json "$DIR/voll/.einstellungen.tmp"

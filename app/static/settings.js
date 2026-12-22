@@ -147,6 +147,7 @@ window.HWSettings = (() => {
           <dt>Wandlerfaktor Zähler 2</dt><dd>×${HW.num(f.faktor.z2)}</dd>
           <dt>Leistung umgekehrt</dt><dd>${f.leistung_invertiert.length ? f.leistung_invertiert.join(', ') : 'nein'}</dd>
           <dt>Plausibilitätsgrenze</dt><dd>${HW.num(f.max_kw)} kW</dd>
+          <dt>Löschschlüssel der Datenbank</dt><dd>${f.loeschen_offen ? '<b>nicht geändert</b><br><small>Jedes Gerät, das die Datenbank erreicht, kann alle Messwerte löschen. <code>-deleteAuthKey</code> bei victoriametrics und <code>VM_DELETE_KEY</code> bei backup auf dieselbe eigene Zeichenfolge setzen.</small>' : 'eigener Schlüssel'}</dd>
           <dt>Einstellungsdatei</dt><dd>${esc(f.datei)}<br><small>${saved}</small></dd>
         </dl>
         <p class="st-hint">Diese Werte braucht auch Telegraf. Ändern: Container Manager → Projekt „hofwatt“ → YAML bearbeiten und neu erstellen (bzw. .env und ./deploy.sh). Ein falsch eingetragener Faktor wirkt nach der Korrektur rückwirkend auf alle Daten.</p>

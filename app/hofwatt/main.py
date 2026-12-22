@@ -86,6 +86,7 @@ async def settings_payload(svc: Service) -> dict:
             "leistung_invertiert": sorted(s.inverted_power),
             "max_kw": s.max_kw,
             "datei": str(path),
+            "loeschen_offen": await svc.vm.delete_unprotected(),
         },
         "saved_at": int(path.stat().st_mtime) if path.exists() else None,
         "pin_set": bool(s.pin),

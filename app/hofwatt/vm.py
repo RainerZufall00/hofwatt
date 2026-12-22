@@ -2,6 +2,7 @@
 
 import httpx
 
+PLACEHOLDER_DELETE_KEY = "bitte-aendern-lange-zeichenfolge"  # steht so in der öffentlichen synology/docker-compose.yml
 MAX_POINTS = 20000  # VictoriaMetrics erlaubt standardmäßig 30.000 Punkte pro Reihe und Abfrage
 
 
@@ -25,6 +26,16 @@ class VM:
         except httpx.HTTPError as e:
             raise VMError(f"VictoriaMetrics nicht erreichbar: {e}") from e
         return r.json()["data"]["result"]
+
+    async def delete_unprotected(self) -> bool:
+        """Nimmt die Datenbank Löschaufträge ohne Schlüssel oder mit dem öffentlich bekannten Platzhalter an?
+        Gefragt wird mit einer Reihe, die es nicht gibt – gelöscht wird dabei nichts."""
+        params = {"match[]": '{__name__="hofwatt_schluesselprobe"}', "authKey": PLACEHOLDER_DELETE_KEY}
+        try:
+            r = await self.client.get(self.url + "/api/v1/admin/tsdb/delete_series", params=params)
+        except httpx.HTTPError:
+            return False
+        return r.status_code == 204
 
     async def instant(self, query: str, ts: int | None = None) -> list[tuple[dict, float]]:
         params = {"query": query}

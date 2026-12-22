@@ -106,6 +106,10 @@ class FakeVM:
 
     def __init__(self, samples):
         self.samples = samples  # {(zaehler, name): [(ts, wert), ...]} aufsteigend
+        self.open = False
+
+    async def delete_unprotected(self):
+        return self.open
 
     @staticmethod
     def _last_row(rows, t0, t1):
@@ -547,3 +551,36 @@ def test_many_ranges_do_not_block_the_app(api):
     header = "bytes=" + ",".join(f"{2 * i}-{2 * i}" for i in range(2000))
     assert client.get("/app.js", headers={"Range": header}).status_code != 206  # nicht einzeln beantwortet
     assert client.get("/app.js", headers={"Range": "bytes=0-9"}).status_code == 206
+
+
+def test_public_delete_key_is_detected():
+    """Der Platzhalter steht im öffentlichen Repo: Nimmt die Datenbank ihn an, soll die App warnen."""
+    import httpx
+
+    from hofwatt.vm import VM
+
+    def check(accepts):
+        calls = []
+
+        def handler(request):
+            calls.append(request)
+            return httpx.Response(204 if accepts(request.url.params["authKey"]) else 401)
+
+        async def go():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                return await VM("http://vm", client).delete_unprotected()
+
+        result = asyncio.run(go())
+        assert "strom" not in calls[0].url.params["match[]"]  # die Probe trifft nie echte Messwerte
+        return result
+
+    assert check(lambda key: key == "bitte-aendern-lange-zeichenfolge")  # Vorlage unverändert
+    assert check(lambda key: True)  # gar kein Schlüssel gesetzt
+    assert not check(lambda key: key == "eigener")
+
+
+def test_settings_page_shows_whether_deleting_is_protected(api):
+    client, _ = api
+    assert client.get("/api/settings").json()["fixed"]["loeschen_offen"] is False
+    main.app.state.service.vm.open = True
+    assert client.get("/api/settings").json()["fixed"]["loeschen_offen"] is True
