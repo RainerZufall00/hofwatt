@@ -94,7 +94,7 @@ class Service:
     async def _anchors(self, raw: dict, times: list[int], start: int, end: int, grid_start: int, grid_end: int) -> None:
         """Reicht eine Lücke über den Leserand hinaus (Lesekopf länger als MARGIN ohne Verbindung), den letzten Wert davor
         bzw. den ersten danach dazuholen. So wird auch ein Tag mitten in einer langen Lücke geschätzt – mit derselben
-        Summe wie in Woche, Monat und Jahr. Zählerstände steigen nur, deshalb ist der erste Wert danach das Minimum."""
+        Summe wie in Woche, Monat und Jahr."""
 
         async def add(queries: tuple[str, str], ts: int) -> None:
             stamps, values = [{_key(m): v for m, v in await self.vm.instant(q, ts) if _key(m) in raw} for q in queries]
@@ -110,7 +110,7 @@ class Service:
         now = self.now()
         if grid_end < now - 60 and any(not any(t >= end and v > 0 for t, v in raw[k].items()) for k in SERIES):
             w = f"[{now - grid_end}s]"
-            await add((f"tfirst_over_time({COUNTERS}{w}) keep_metric_names", f"min_over_time({COUNTERS}{w}) keep_metric_names"), now)
+            await add((f"tfirst_over_time({COUNTERS}{w}) keep_metric_names", f"first_over_time({COUNTERS}{w}) keep_metric_names"), now)
 
     @staticmethod
     def totals(c: dict[tuple, Counter], t0: int, t1: int) -> dict:

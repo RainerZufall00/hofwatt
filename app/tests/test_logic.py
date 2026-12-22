@@ -136,7 +136,10 @@ class FakeVM:
         window = int(m.group(1)) * {"s": 1, "m": 60, "d": 86400}[m.group(2)]
         out = []
         for (z, name), rows in self.samples.items():
-            if query.startswith(("tfirst", "min_over")):  # erster Wert im Fenster
+            if query.startswith("min_over"):
+                values = [v for t, v in rows if ts - window < t <= ts]
+                row = (ts, min(values)) if values else None
+            elif query.startswith(("tfirst", "first")):  # erster Wert im Fenster
                 i = bisect.bisect_right(rows, (ts - window, float("inf")))
                 row = rows[i] if i < len(rows) and rows[i][0] <= ts else None
             else:
@@ -623,3 +626,20 @@ def test_extreme_dates_are_answered_not_crashed(api):
             assert client.get(f"/api/overview?unit={unit}&date={day}").status_code == 400, (unit, day)
         for day in ("1971-01-01", "9999-12-31"):
             assert client.get(f"/api/overview?unit={unit}&date={day}").status_code == 200, (unit, day)
+
+
+def test_old_gap_is_estimated_after_a_later_meter_swap():
+    """Lücke 5.–12.10., Zählertausch am 16.10.: Danach zählt der neue Zähler wieder von vorn, der erste Wert nach der
+    Lücke ist also nicht mehr der kleinste."""
+    gap = (ts_of(date(2026, 10, 5)), ts_of(date(2026, 10, 12)))
+    swap = ts_of(date(2026, 10, 16), 10)
+    samples = make_samples(ts_of(date(2026, 10, 1)), ts_of(date(2026, 10, 20)), gap=gap)
+    old = {}
+    for name in ("bezug_kwh", "einspeisung_kwh"):
+        rows = samples[("z1", name)]
+        old[name] = [v for t, v in rows if t < swap][-1]
+        samples[("z1", name)] = [(t, v if t < swap else 0.5 + v - old[name]) for t, v in rows]
+    change = [{"zaehler": "z1", "ab": "2026-10-16 10:00", "alt": old, "neu": {"bezug_kwh": 0.5, "einspeisung_kwh": 0.5}}]
+    svc = service_at(samples, datetime(2026, 10, 20, 12, tzinfo=TZ), changes=change)
+    day = asyncio.run(svc.overview("day", date(2026, 10, 8)))["totals"]
+    assert day["ueber"] is not None and abs(day["ueber"] - 240) < 5 and day["estimated"]
