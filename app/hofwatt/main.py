@@ -59,6 +59,8 @@ def service(request: Request) -> Service:
 async def overview(request: Request, unit: str = Query("day"), date_: date | None = Query(None, alias="date")):
     if unit not in UNITS:
         raise HTTPException(400, "unit muss day, week, month oder year sein")
+    if date_ and date_.year < 1971:  # davor gibt es keine Zeitstempel, die die Datenbank versteht
+        raise HTTPException(400, "date liegt zu weit in der Vergangenheit")
     svc = service(request)
     return await svc.overview(unit, date_ or local(svc.now()).date())
 

@@ -614,3 +614,12 @@ def test_absurd_settings_already_saved_do_not_break_the_app(api):
     svc.apply(load_settings({"HOFWATT_EINSTELLUNGEN": str(path), "HOFWATT_EINSTELLUNGEN_PIN": "123456"}))
     assert client.get("/api/akku").status_code == 200
     assert client.get("/api/settings").status_code == 200
+
+
+def test_extreme_dates_are_answered_not_crashed(api):
+    client, _ = api
+    for unit in ("day", "week", "month", "year"):
+        for day in ("0001-01-01", "0001-01-05", "1969-12-31"):
+            assert client.get(f"/api/overview?unit={unit}&date={day}").status_code == 400, (unit, day)
+        for day in ("1971-01-01", "9999-12-31"):
+            assert client.get(f"/api/overview?unit={unit}&date={day}").status_code == 200, (unit, day)
