@@ -96,7 +96,7 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
     if (!quiet) document.body.classList.add('loading');
     try {
       const q = new URLSearchParams({ unit: st.unit, ...(st.date ? { date: st.date } : {}) });
-      const data = await HW.api(`/api/overview?${q}`);
+      const data = await HW.api(`api/overview?${q}`);
       if (seq !== loadSeq) return;
       st.data = data;
       // „Heute“ nicht als festes Datum merken, sonst bleibt die Übersicht nach Mitternacht auf gestern stehen
@@ -158,7 +158,7 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
   // ---------- Live ----------
   async function loadLive() {
     try {
-      const l = await HW.api('/api/live');
+      const l = await HW.api('api/live');
       st.live = l;
       st.clockSkew = Date.now() / 1000 - l.now;
       $('live').hidden = !l.power;
@@ -285,7 +285,7 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
     if (!calCache.has(key)) calGrid.innerHTML = blank + Array.from({ length: days }, (_, d) => `<button class="cal-day" disabled><b>${d + 1}</b></button>`).join('');
     let d = calCache.get(key);
     if (!d) {
-      try { d = await HW.api(`/api/overview?unit=month&date=${key}-01`); } catch (e) { calGrid.innerHTML = `<p class="hint">${e.message}</p>`; return; }
+      try { d = await HW.api(`api/overview?unit=month&date=${key}-01`); } catch (e) { calGrid.innerHTML = `<p class="hint">${e.message}</p>`; return; }
       if (!d.running) calCache.set(key, d);
     }
     if (calYM !== key) return;
@@ -330,7 +330,8 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
     if (target) { st.date = target; st.selected = null; load(); }
   }, { passive: true });
 
-  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // nicht in der Seitenleiste von Home Assistant: dort liegt die App unter einer wechselnden Adresse (deshalb auch api/… ohne / am Anfang)
+  if ('serviceWorker' in navigator && window.isSecureContext && location.pathname === '/') navigator.serviceWorker.register('/sw.js').catch(() => {});
 
   // erst starten, wenn auch akku.js geladen ist
   document.addEventListener('DOMContentLoaded', () => { setView(st.view); load(); loadLive(); });

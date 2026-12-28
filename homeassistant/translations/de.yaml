@@ -1,0 +1,22 @@
+configuration:
+  faktor_z1:
+    name: Wandlerfaktor Zähler 1
+    description: Z. B. Wandler 250/5 A = 50, ohne Wandler 1. Eine Korrektur wirkt rückwirkend auf alle Daten.
+  faktor_z2:
+    name: Wandlerfaktor Zähler 2
+    description: Wie bei Zähler 1.
+  leistung_invertiert_z1:
+    name: Leistung Zähler 1 umkehren
+    description: Einschalten, wenn die Leistung bei Einspeisung positiv statt negativ ist.
+  leistung_invertiert_z2:
+    name: Leistung Zähler 2 umkehren
+    description: Wie bei Zähler 1.
+  max_kw:
+    name: Größte mögliche Leistung (kW)
+    description: Größere Sprünge im Zählerstand gelten als Lesefehler.
+  einstellungen_pin:
+    name: PIN für die Einstellungen
+    description: Schützt Preise, PV-Anlagen und Zählertausch in der App. Leer = nur ansehen.
+network:
+  8080/tcp: Hofwatt ohne Home Assistant öffnen (z. B. als App auf dem Handy). Ohne Anmeldung im ganzen Heimnetz lesbar.
+  8428/tcp: Datenbank (Import, Grafana). Lesen und Schreiben ohne Anmeldung, nur bei Bedarf öffnen.

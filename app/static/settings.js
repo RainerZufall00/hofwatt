@@ -80,7 +80,7 @@ window.HWSettings = (() => {
         ${field(`zaehlertausch.${i}.neu.einspeisung_kwh`, 'Einspeisung (2.8.0)', { unit: 'kWh' })}
       </div>` : '') + (t.faktor_alt != null ? `
       <div class="st-grid">
-        ${field(`zaehlertausch.${i}.faktor_alt`, 'Wandlerfaktor vor dem Tausch', { unit: '×', hint: `Der neue Faktor gehört in die Docker-Konfiguration (HOFWATT_FAKTOR_${t.zaehler.toUpperCase()}, zurzeit ×${HW.num(f)}), siehe ZAEHLERWECHSEL.md.` })}
+        ${field(`zaehlertausch.${i}.faktor_alt`, 'Wandlerfaktor vor dem Tausch', { unit: '×', hint: `Der neue Faktor gehört in die Docker- bzw. Add-on-Konfiguration (HOFWATT_FAKTOR_${t.zaehler.toUpperCase()}, zurzeit ×${HW.num(f)}), siehe ZAEHLERWECHSEL.md.` })}
       </div>` : ''));
     }).join('');
     return list + `<button type="button" class="st-add" data-add="zaehlertausch">+ Tausch eintragen</button>`;
@@ -103,7 +103,7 @@ window.HWSettings = (() => {
   }
 
   function lockHtml() {
-    if (!cfg.pin_set) return '<p class="st-hint">Ändern ist ausgeschaltet: In der Docker-Konfiguration auf der NAS ist <code>HOFWATT_EINSTELLUNGEN_PIN</code> nicht gesetzt oder steht noch auf „bitte-aendern“.</p>';
+    if (!cfg.pin_set) return '<p class="st-hint">Ändern ist ausgeschaltet: Es ist keine PIN gesetzt, oder sie steht noch auf „bitte-aendern“ (NAS: <code>HOFWATT_EINSTELLUNGEN_PIN</code> in der Docker-Konfiguration, Home Assistant: Add-on Hofwatt → Konfiguration).</p>';
     if (pin != null) return '<div class="st-lockrow"><span class="st-unlocked">Bearbeiten aktiv</span><button type="button" class="st-btn" data-act="lock">Sperren</button></div>';
     return `<form class="st-lockrow" data-act="unlock"><input type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN" class="st-pin">` +
       `<button class="st-btn st-primary">Bearbeiten</button></form><small class="st-err st-pinmsg">${esc(note)}</small>`;
@@ -141,7 +141,7 @@ window.HWSettings = (() => {
         </section>
       </fieldset>
       ${watchHtml()}
-      <section class="card"><h3>Technik <small class="st-hint">nur in der Docker-Konfiguration auf der NAS änderbar</small></h3>
+      <section class="card"><h3>Technik <small class="st-hint">nur in der Docker- bzw. Add-on-Konfiguration änderbar</small></h3>
         <dl class="st-fixed">
           <dt>Wandlerfaktor Zähler 1</dt><dd>×${HW.num(f.faktor.z1)}</dd>
           <dt>Wandlerfaktor Zähler 2</dt><dd>×${HW.num(f.faktor.z2)}</dd>
@@ -150,7 +150,7 @@ window.HWSettings = (() => {
           <dt>Löschschlüssel der Datenbank</dt><dd>${f.loeschen_offen ? '<b>nicht geändert</b><br><small>Jedes Gerät, das die Datenbank erreicht, kann alle Messwerte löschen. <code>-deleteAuthKey</code> bei victoriametrics und <code>VM_DELETE_KEY</code> bei backup auf dieselbe eigene Zeichenfolge setzen.</small>' : 'eigener Schlüssel'}</dd>
           <dt>Einstellungsdatei</dt><dd>${esc(f.datei)}<br><small>${saved}</small></dd>
         </dl>
-        <p class="st-hint">Diese Werte braucht auch Telegraf. Ändern: Container Manager → Projekt „hofwatt“ → YAML bearbeiten und neu erstellen (bzw. .env und ./deploy.sh). Ein falsch eingetragener Faktor wirkt nach der Korrektur rückwirkend auf alle Daten.</p>
+        <p class="st-hint">Diese Werte braucht auch Telegraf. Ändern: Container Manager → Projekt „hofwatt“ → YAML bearbeiten und neu erstellen (bzw. .env und ./deploy.sh), in Home Assistant: Add-on Hofwatt → Konfiguration. Ein falsch eingetragener Faktor wirkt nach der Korrektur rückwirkend auf alle Daten.</p>
       </section>
       <div class="st-bar" ${pin != null && (dirty() || note) ? '' : 'hidden'}>
         <span class="st-barmsg">${esc(note)}</span>
@@ -220,7 +220,7 @@ window.HWSettings = (() => {
     } else if (b.dataset.act === 'save') {
       b.disabled = true; b.textContent = 'Speichere …';
       try {
-        const r = await send('PUT', '/api/settings', draft);
+        const r = await send('PUT', 'api/settings', draft);
         if (r.ok) { cfg = r.data; draft = clone(cfg.editable); errors = []; note = 'Gespeichert ✓'; window.HWAkku.invalidate(); }
         else if (r.status === 422) { errors = r.data.errors || []; note = ''; window.scrollTo(0, root.offsetTop); }
         else if (r.status === 403 || r.status === 429) { pin = null; note = r.data.detail; errors = []; }
@@ -237,7 +237,7 @@ window.HWSettings = (() => {
     btn.disabled = true; btn.textContent = 'Prüfe …';
     pin = input.value.trim();
     try {
-      const r = await send('POST', '/api/settings/pin');
+      const r = await send('POST', 'api/settings/pin');
       if (!r.ok) { note = r.data.detail || `Fehler ${r.status}`; pin = null; } else note = '';
     } catch (err) { note = err.message; pin = null; }
     render();
@@ -256,7 +256,7 @@ window.HWSettings = (() => {
     if (dirty()) { render(); return; }  // ungespeicherte Änderungen behalten
     if (!cfg) root.innerHTML = '<p class="ak-intro">Lade Einstellungen …</p>';
     try {
-      cfg = await HW.api('/api/settings');
+      cfg = await HW.api('api/settings');
       draft = clone(cfg.editable); errors = []; note = '';
       render();
     } catch (err) { root.innerHTML = `<p class="ak-intro">Die Einstellungen konnten nicht geladen werden: ${esc(err.message)}</p>`; }

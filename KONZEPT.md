@@ -37,6 +37,7 @@ Hichi WiFi (Z2) ─┘                │
 ```
 
 Alles läuft als `docker compose` auf der Synology DS220+ (x86). Home Assistant und dessen MQTT-Broker bleiben unberührt.
+Zusätzlich (12/2026) gibt es dieselben Dienste als Home-Assistant-Add-on in einem Container (`homeassistant/`), dort mit dem Mosquitto von Home Assistant statt eines eigenen Brokers.
 
 | Dienst | Aufgabe |
 |---|---|

@@ -98,7 +98,7 @@ async def settings_payload(svc: Service) -> dict:
 async def require_pin(request: Request) -> None:
     svc, state = service(request), request.app.state
     if not svc.s.pin:
-        raise HTTPException(403, "Ändern ist ausgeschaltet: In der Docker-Konfiguration auf der NAS ist HOFWATT_EINSTELLUNGEN_PIN nicht gesetzt (oder steht noch auf „bitte-aendern“).")
+        raise HTTPException(403, "Ändern ist ausgeschaltet: Es ist keine PIN gesetzt, oder sie steht noch auf „bitte-aendern“ (NAS: HOFWATT_EINSTELLUNGEN_PIN in der Docker-Konfiguration, Home Assistant: Add-on Hofwatt → Konfiguration).")
     now = time.monotonic()
     state.pin_fails = [t for t in state.pin_fails if now - t < PIN_WINDOW]
     if len(state.pin_fails) >= PIN_MAX_FAILS:
