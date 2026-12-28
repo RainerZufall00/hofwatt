@@ -12,11 +12,6 @@ header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; ju
 .brand h1 { margin: 0; font-size: 28px; letter-spacing: -.01em; }
 .brand small { color: var(--muted); font-size: 14px; }
 .brand small.old { color: var(--warn); font-weight: 600; }
-.live { display: flex; gap: 8px; flex-wrap: wrap; }
-.chip { display: flex; align-items: center; gap: 8px; background: var(--surface); border-radius: 999px; padding: 8px 14px; font-size: 15px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
-.chip b { font-variant-numeric: tabular-nums; }
-.dot { width: 10px; height: 10px; border-radius: 50%; }
-.dot.ein { background: var(--c-voll); } .dot.bez { background: var(--c-bezug); }
 .banner { background: var(--warn-bg); color: var(--warn); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 15px; }
 nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--grid); margin-bottom: 18px; }
 nav.tabs button { font: inherit; font-weight: 600; background: none; border: 0; padding: 12px 16px; min-height: 48px; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; }
@@ -243,3 +238,32 @@ table.meters .raw, table.meters .what { display: block; font-size: 13px; color: 
 @media (max-width: 759px) { .alert { flex-direction: column; gap: 8px; } .alert-hide { align-self: flex-end; } }
 .st-watch li { margin: 4px 0; font-size: 15px; }
 .st-watch ul { margin: 6px 0 10px; padding-left: 20px; color: var(--muted); }
+
+/* Zähler abgeschaltet (Einstellungen → Zähler in Betrieb) */
+body[data-zaehler=z1] .nur-z2, body[data-zaehler=z2] .nur-z1, body[data-zaehler=z1] .nur-beide, body[data-zaehler=z2] .nur-beide { display: none !important; }
+body[data-zaehler=z1] .hero, body[data-zaehler=z2] .hero { grid-row: auto; }
+
+/* Energiefluss */
+.flow { display: grid; gap: 18px; padding: 20px 18px; }
+.fl-row { --fl: var(--axis); display: flex; align-items: center; justify-content: center; gap: 14px; }
+.fl-row[data-dir=in] { --fl: var(--c-bezug); }
+.fl-row[data-dir=out] { --fl: var(--c-ueber); }
+.fl-row[data-flow=z2][data-dir=out] { --fl: var(--c-voll); }
+.fl-node { flex: none; width: 104px; text-align: center; font-size: 13px; color: var(--muted); }
+.fl-node span { position: relative; display: grid; place-items: center; width: 60px; height: 60px; margin: 0 auto 6px; border-radius: 50%; background: var(--surface); border: 2px solid var(--fl); transition: border-color .6s; }
+.fl-node svg { width: 30px; height: 30px; fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.fl-node span::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--fl); opacity: 0; }
+.fl-row[data-dir=in] .fl-home span::after, .fl-row[data-dir=out] .fl-grid span::after { animation: fl-pulse 2.4s ease-out infinite; }
+.fl-mid { flex: 1; min-width: 0; max-width: 520px; text-align: center; }
+.fl-val b { font-size: 44px; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.fl-val small { font-size: 20px; font-weight: 600; color: var(--muted); margin-left: 6px; }
+.fl-what { font-size: 15px; color: var(--muted); }
+.fl-track { display: block; width: calc(100% - 6px); height: 16px; margin: 4px 0; overflow: visible; }
+.fl-track line { stroke: var(--fl); stroke-width: 10; stroke-linecap: round; opacity: .16; transition: stroke .6s; }
+.fl-track .fl-dots { stroke-width: 8; stroke-dasharray: 0 26; opacity: 1; animation: fl-run 1.3s linear infinite; }
+.fl-row[data-dir=in] .fl-dots { animation-direction: reverse; }
+.fl-row[data-dir=off] .fl-dots { display: none; }
+@keyframes fl-run { to { stroke-dashoffset: -26; } }
+@keyframes fl-pulse { 0% { transform: scale(1); opacity: .7; } 70%, 100% { transform: scale(1.45); opacity: 0; } }
+@media (max-width: 480px) { .fl-row { gap: 4px; } .fl-node { width: 88px; font-size: 12px; } .fl-node span { width: 50px; height: 50px; } .fl-val b { font-size: 34px; } .fl-what { font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { .fl-track .fl-dots, .fl-node span::after { animation: none !important; } }

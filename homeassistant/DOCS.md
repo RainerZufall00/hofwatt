@@ -25,7 +25,7 @@ Alles andere am Broker lässt Hofwatt unberührt. Wichtig ist nur, dass jedes Ge
    - Host: IP von Home Assistant, Port 1883
    - Benutzer und Passwort: ein Benutzer von Home Assistant (am besten ein eigener nur für MQTT) oder ein Login aus der Konfiguration des Mosquitto-Add-ons
    - Topic: `hofwatt_z1` bzw. `hofwatt_z2`
-4. In Hofwatt unter **Einstellungen** Strompreise und PV-Anlagen eintragen.
+4. In Hofwatt unter **Einstellungen** Strompreise und PV-Anlagen eintragen. Bei nur einem Zähler dort unter **Zähler in Betrieb** den anderen abschalten.
 
 Nach etwa einer Minute stehen die ersten Werte in der App. Kommt nichts an, das **Protokoll** von Hofwatt öffnen: Dort muss `Connected [tcp://core-mosquitto:1883]` stehen. Steht im Protokoll von Mosquitto „not authorised“, stimmen Benutzer oder Passwort im Lesekopf nicht.
 
@@ -54,5 +54,5 @@ Beides liegt zunächst auf demselben Gerät. Backups deshalb zusätzlich woander
 
 ## Zugriff ohne Home Assistant
 
-- **App auf dem Handy:** Den Port `8080` freigeben (**Konfiguration → Netzwerk**), dann `http://<HA-IP>:8080` öffnen und auf den Startbildschirm legen. Die Seite ist dann im ganzen Heimnetz ohne Anmeldung lesbar.
+- **Oberfläche ohne HA-Benutzer:** Unter **Konfiguration → Netzwerk** (evtl. „Deaktivierte Ports anzeigen“ einschalten) bei `8080/tcp` einen Port eintragen, z. B. `8080`, speichern und neu starten. Danach `http://<HA-IP>:8080` öffnen, auf dem Handy auf den Startbildschirm legen. Ansehen kann die Seite dann jeder im Heimnetz ohne Anmeldung, Ändern geht weiterhin nur mit PIN.
 - **Grafana:** Port `8428` freigeben und als Prometheus-Datenquelle eintragen.

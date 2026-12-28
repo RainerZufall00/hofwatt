@@ -100,6 +100,7 @@ class Tausch(_Model):
 
 
 class Einstellungen(_Model):
+    aktive_zaehler: Literal["beide", "z1", "z2"] = "beide"  # abgeschaltet: wird nirgends mitgerechnet, Messwerte bleiben gespeichert
     tarife: Tarife = Tarife()
     anlagen: list[Anlage] = []
     akku: Akku = Akku()
@@ -119,6 +120,7 @@ class Einstellungen(_Model):
 # ---------- Fehlermeldungen auf Deutsch ----------
 
 LABELS = {
+    "aktive_zaehler": "Zähler in Betrieb",
     "tarife": "Strompreise", "strompreis_ct": "Strompreis", "einspeiseverguetung_ct": "Einspeisevergütung",
     "nach_eeg_ct": "Vergütung nach EEG-Ende",
     "anlagen": "PV-Anlage", "name": "Name", "kwp": "Leistung", "verguetung_ct": "Vergütung",
@@ -153,7 +155,7 @@ def _message(err: dict) -> str:
     if t == "string_too_long":
         return f"ist zu lang (höchstens {ctx['max_length']} Zeichen)"
     if t == "literal_error":
-        return "muss z1 oder z2 sein"
+        return f"muss {ctx['expected'].replace(chr(39), '').replace(' or ', ' oder ')} sein"
     if t == "extra_forbidden":
         return "unbekannte Angabe"
     if t == "value_error":

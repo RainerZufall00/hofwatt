@@ -116,6 +116,7 @@ Startet ein Container immer wieder neu: **Container → Container anklicken → 
 
 In der App ganz unten auf **Einstellungen** tippen (oder `http://<NAS-IP>:8080/#einstellungen`), PIN eingeben, **Bearbeiten**:
 
+- **Zähler:** Hat der Hof nur einen Zähler (oder nur einen Lesekopf), hier den anderen abschalten. Er wird dann nicht angezeigt, mitgerechnet oder überwacht; gespeicherte Messwerte bleiben erhalten.
 - **Strompreise:** Arbeitspreis für den Netzbezug und die Vergütung nach Ende der EEG-Vergütung (netto)
 - **PV-Anlagen:** jede Anlage einzeln mit Zähler, kWp, EEG-Vergütung und Inbetriebnahme. Das Ende der EEG-Vergütung rechnet die App selbst aus (31.12. des 20. Jahres), es lässt sich aber auch eintragen. Der Akku-Rechner nutzt die Anlagen an Zähler 1.
 - **Vorgaben für den Akku-Rechner:** Akkupreis, Fixkosten, Wirkungsgrad, Alterung, Lebensdauer, laufende Kosten

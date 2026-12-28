@@ -87,17 +87,17 @@ window.HWSettings = (() => {
   }
 
   function watchHtml() {
-    const w = cfg.ueberwachung;
+    const w = cfg.ueberwachung, active = cfg.editable.aktive_zaehler;
     const status = !w.active ? `<p><b>Startet in ${w.days_left} ${w.days_left === 1 ? 'Tag' : 'Tagen'}</b> – die Prüfungen brauchen vier Wochen Messdaten zum Vergleich.</p>`
       : w.items.length ? `<p><b>Aktuell ${w.items.length === 1 ? 'eine Auffälligkeit' : `${w.items.length} Auffälligkeiten`}:</b> ${w.items.map(a => esc(a.title)).join(' · ')} (Details in der Übersicht, auch ausgeblendete)</p>`
       : '<p><b>Aktiv</b> – zurzeit keine Auffälligkeiten.</p>';
     return `<section class="card st-watch"><h3>Überwachung</h3>${status}
       <p class="st-hint">Verglichen wird mit dem eigenen Verlauf der vier Wochen davor, nur mit gemessenen Stunden. Hinweise erscheinen oben in der Übersicht und lassen sich dort ausblenden. Geprüft wird:</p>
-      <ul>
+      <ul>${active === 'beide' ? `
         <li>Volleinspeisung liefert nichts, obwohl an Zähler 1 Überschuss eingespeist wird (die Sonne scheint) – mindestens zwei Stunden am Stück</li>
-        <li>Volleinspeisung hat einen ganzen Tag kaum etwas geliefert (Ausfall oder Schnee)</li>
-        <li>Volleinspeisung liefert mittags mindestens 25 % weniger als sonst bei vergleichbarer Sonne (z. B. ein Wechselrichter oder Strang aus)</li>
-        <li>Überschuss an Zähler 1 mindestens 40 % kleiner als sonst bei vergleichbarer Sonne (Eigenverbrauchsanlage oder höherer Verbrauch)</li>
+        ` : ''}${active === 'z1' ? '' : `<li>Volleinspeisung hat einen ganzen Tag kaum etwas geliefert (Ausfall oder Schnee)</li>`}
+        ${active === 'beide' ? `        <li>Volleinspeisung liefert mittags mindestens 25 % weniger als sonst bei vergleichbarer Sonne (z. B. ein Wechselrichter oder Strang aus)</li>
+        <li>Überschuss an Zähler 1 mindestens 40 % kleiner als sonst bei vergleichbarer Sonne (Eigenverbrauchsanlage oder höherer Verbrauch)</li>` : ''}
         <li>Grundlast nachts über eine Woche um mindestens 25 % und 0,4 kW gestiegen, oder eine einzelne Nacht mit ungewöhnlich hohem Verbrauch</li>
       </ul></section>`;
   }
@@ -115,11 +115,14 @@ window.HWSettings = (() => {
     root.innerHTML = `
       <div class="st-head">
         <h2 class="ak-title">Einstellungen</h2>
-        <p class="ak-intro">Strompreise, PV-Anlagen, Vorgaben für den Akku-Rechner und Zählertausch. Ansehen kann jeder, ändern nur mit PIN.</p>
+        <p class="ak-intro">Zähler, Strompreise, PV-Anlagen, Vorgaben für den Akku-Rechner und Zählertausch. Ansehen kann jeder, ändern nur mit PIN.</p>
         ${lockHtml()}
       </div>
       <div class="st-errors" ${errors.length ? '' : 'hidden'}><b>Nicht gespeichert – bitte prüfen:</b><ul>${errors.map(e => `<li>${esc(e.feld ? `${e.feld}: ${e.text}` : e.text)}</li>`).join('')}</ul></div>
       <fieldset class="st-form" ${pin != null ? '' : 'disabled'}>
+        <section class="card"><h3>Zähler</h3><div class="st-grid">
+          ${field('aktive_zaehler', 'Zähler in Betrieb', { type: 'select', options: { beide: 'Beide Zähler', z1: `Nur ${METER.z1}`, z2: `Nur ${METER.z2}` }, hint: 'Ein abgeschalteter Zähler wird nicht angezeigt, nicht mitgerechnet und nicht überwacht. Schon gespeicherte Messwerte bleiben erhalten.' })}
+        </div></section>
         <section class="card"><h3>Strompreise</h3><p class="st-hint">Netto. Gelten als Vorgabe im Akku-Rechner und bleiben über die Jahre gleich.</p><div class="st-grid">
           ${field('tarife.strompreis_ct', 'Strompreis Netzbezug', { unit: 'ct/kWh', hint: 'Arbeitspreis inkl. Netzentgelte, Umlagen, Stromsteuer' })}
           ${field('tarife.nach_eeg_ct', 'Vergütung nach EEG-Ende', { unit: 'ct/kWh', hint: 'für kleine Anlagen bis 100 kW: Marktwert Solar abzüglich Pauschale, zuletzt etwa 3–5 ct' })}
@@ -221,7 +224,7 @@ window.HWSettings = (() => {
       b.disabled = true; b.textContent = 'Speichere …';
       try {
         const r = await send('PUT', 'api/settings', draft);
-        if (r.ok) { cfg = r.data; draft = clone(cfg.editable); errors = []; note = 'Gespeichert ✓'; window.HWAkku.invalidate(); }
+        if (r.ok) { cfg = r.data; draft = clone(cfg.editable); errors = []; note = 'Gespeichert ✓'; window.HWAkku.invalidate(); window.dispatchEvent(new Event('hofwatt-gespeichert')); }
         else if (r.status === 422) { errors = r.data.errors || []; note = ''; window.scrollTo(0, root.offsetTop); }
         else if (r.status === 403 || r.status === 429) { pin = null; note = r.data.detail; errors = []; }
         else { errors = [{ loc: '', feld: '', text: r.data.detail || `Fehler ${r.status}` }]; }

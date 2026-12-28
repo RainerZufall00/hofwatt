@@ -64,6 +64,12 @@ class Settings:
     settings_path: Path
     pin: str  # leer: Einstellungen nur ansehen
 
+    @property
+    def active(self) -> tuple[str, ...]:
+        """Zähler in Betrieb (Seite „Einstellungen“)."""
+        chosen = self.editable.aktive_zaehler
+        return METERS if chosen == "beide" else (chosen,)
+
     def factor_at(self, zaehler: str, ts: int) -> float:
         return self.calibrations[(zaehler, COUNTERS[0])].factor_at(ts)
 
