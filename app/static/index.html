@@ -19,16 +19,13 @@
 <div class="wrap">
   <header>
     <div class="brand"><h1>Hofwatt</h1><small id="ago">Lade Daten …</small></div>
-    <div class="live" id="live" hidden aria-label="Aktuelle Leistung">
-      <span class="chip"><span class="dot ein"></span>Einspeisung <b id="live-ein"></b></span>
-      <span class="chip"><span class="dot bez"></span>Netzbezug <b id="live-bez"></b></span>
-    </div>
   </header>
   <div class="banner" id="banner" hidden></div>
-  <nav class="tabs" aria-label="Ansicht"><button data-view="uebersicht">Übersicht</button><button data-view="akku">Lohnt sich ein Akku?</button></nav>
+  <nav class="tabs" aria-label="Ansicht"><button data-view="uebersicht">Übersicht</button><button data-view="akku" class="nur-z1">Lohnt sich ein Akku?</button></nav>
 
   <section data-pane="uebersicht">
     <div class="alerts" id="alerts" hidden></div>
+    <div class="card flow" id="flow" hidden></div>
     <div class="controls">
       <div class="seg" role="group" aria-label="Zeitraum">
         <button data-unit="day">Tag</button><button data-unit="week">Woche</button><button data-unit="month">Monat</button><button data-unit="year">Jahr</button>
@@ -46,13 +43,13 @@
         <div>
           <div class="lbl">Eingespeist gesamt</div>
           <div class="val" id="t-ein">–</div>
-          <div class="split" id="t-split"></div>
+          <div class="split nur-beide" id="t-split"></div>
           <div class="sub" id="t-splitlbl"></div>
         </div>
         <div><span class="badge" id="t-pct"></span></div>
       </div>
-      <div class="tile"><div class="lbl"><span class="sw voll"></span>Volleinspeisung</div><div class="val" id="t-voll">–</div><div class="sub">Zähler 2</div></div>
-      <div class="tile"><div class="lbl"><span class="sw ueber"></span>Überschuss eingespeist</div><div class="val" id="t-ueber">–</div><div class="sub">Zähler 1</div></div>
+      <div class="tile nur-beide"><div class="lbl"><span class="sw voll"></span>Volleinspeisung</div><div class="val" id="t-voll">–</div><div class="sub">Zähler 2</div></div>
+      <div class="tile nur-beide"><div class="lbl"><span class="sw ueber"></span>Überschuss eingespeist</div><div class="val" id="t-ueber">–</div><div class="sub">Zähler 1</div></div>
       <div class="tile"><div class="lbl"><span class="sw bezug"></span>Aus dem Netz bezogen</div><div class="val" id="t-bezug">–</div><div class="sub" id="t-bezugsub">Zähler 1 + 2</div></div>
       <div class="tile"><div class="lbl"><span class="sw base"></span>Grundlast nachts</div><div class="val" id="t-base">–</div><div class="sub">Ø Verbrauch 0–4 Uhr</div></div>
     </div>
@@ -60,7 +57,7 @@
     <div class="card">
       <div class="card-head">
         <h2>Verlauf</h2>
-        <div class="legend"><span><i class="sw voll"></i>Volleinspeisung</span><span><i class="sw ueber"></i>Überschuss</span><span><i class="sw bezug"></i>Netzbezug</span></div>
+        <div class="legend"><span class="nur-z2"><i class="sw voll"></i>Volleinspeisung</span><span class="nur-z1"><i class="sw ueber"></i>Überschuss</span><span><i class="sw bezug"></i>Netzbezug</span></div>
       </div>
       <div id="chart" class="chart"></div>
       <div class="detail" id="detail"></div>
@@ -89,7 +86,7 @@
 </dialog>
 <nav class="bottombar" aria-label="Ansicht">
   <button data-view="uebersicht"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Übersicht</span></button>
-  <button data-view="akku"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="16" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M21 10.5v3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M11.5 9 9 12.5h3L10.5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Akku</span></button>
+  <button data-view="akku" class="nur-z1"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="16" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M21 10.5v3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M11.5 9 9 12.5h3L10.5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Akku</span></button>
 </nav>
 <script src="app.js"></script>
 <script src="akku.js"></script>

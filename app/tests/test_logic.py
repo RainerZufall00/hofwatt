@@ -674,3 +674,47 @@ def _slow(f):
         await asyncio.sleep(0.02)
         return await f(*args)
     return call
+
+
+# ---------- Ein Zähler abgeschaltet ----------
+
+def test_disabled_meter_is_left_out_everywhere(api):
+    client, _ = api
+    svc = main.app.state.service
+    svc.vm = FakeVM({k: v for k, v in svc.vm.samples.items() if k[0] == "z1"})  # Zähler 2 hat noch nie gesendet
+    before = client.get("/api/overview").json()
+    assert client.get("/api/live").json()["stale"] == ["z2"]
+
+    r = client.put("/api/settings", json={"aktive_zaehler": "z1"}, headers={"X-Hofwatt-Pin": "123456"})
+    assert r.status_code == 200
+    live = client.get("/api/live").json()
+    assert live["stale"] == [] and [m["zaehler"] for m in live["meters"]] == ["z1"]
+    assert live["meters"][0]["kw"] == -0.1
+    after = client.get("/api/overview").json()
+    assert after["zaehler"] == ["z1"] and after["totals"] == before["totals"]
+
+
+def test_disabled_meter_with_old_values_does_not_count():
+    svc = service_at(make_samples(ts_of(date(2026, 10, 10)), ts_of(date(2026, 10, 13), 12)), datetime(2026, 10, 13, 11, 42, tzinfo=TZ))
+
+    def totals(active):
+        svc.apply(with_editable(svc.s, store.parse({"aktive_zaehler": active})))
+        return asyncio.run(svc.overview("day", date(2026, 10, 12)))["totals"]
+
+    both, z1, z2 = totals("beide"), totals("z1"), totals("z2")
+    assert both["voll"] and both["ueber"]
+    assert z1["voll"] is None and z1["einspeisung"] == both["ueber"] and z1["bezug"] == both["bezug_z1"]
+    assert z2["ueber"] is None and z2["einspeisung"] == both["voll"] and z2["bezug"] == both["bezug_z2"]
+    assert asyncio.run(svc.akku())["available"] is False  # Zähler 1 ist aus, der Akku-Rechner braucht ihn
+
+
+def test_unknown_meter_choice_is_explained():
+    with pytest.raises(store.SettingsError, match="Zähler in Betrieb: muss beide, z1 oder z2 sein"):
+        store.parse({"aktive_zaehler": "keiner"})
+
+
+def test_base_load_is_watched_with_one_meter():
+    samples = {k: v for k, v in farm_samples(40, change=lambda dt: (1, 1, 1.0 if dt.date() >= date(2026, 6, 14) else 0)).items() if k[0] == "z1"}
+    svc = service_at(samples, ALERT_NOW)
+    svc.apply(with_editable(svc.s, store.parse({"aktive_zaehler": "z1"})))
+    assert [a["id"] for a in asyncio.run(svc.alerts())["items"]] == ["grundlast"]

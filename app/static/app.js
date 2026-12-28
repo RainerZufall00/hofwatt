@@ -10,7 +10,6 @@ const HW = (() => {
     return { v: nf(a < 10 ? 1 : 0).format(kwh), u: 'kWh' };
   }
   const energyStr = kwh => { const e = energy(kwh); return e.u ? `${e.v} ${e.u}` : e.v; };
-  const power = kw => `${nf(kw < 10 ? 1 : 0).format(kw)} kW`;
   const eur = v => `${nf(0).format(v)} €`;
   const dateStr = ts => new Date(ts * 1000).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' });
   const timeStr = ts => new Date(ts * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' });
@@ -80,7 +79,7 @@ const HW = (() => {
 
   const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  return { num, energy, energyStr, power, eur, dateStr, timeStr, api, el, niceStep, renderBars, esc };
+  return { num, energy, energyStr, eur, dateStr, timeStr, api, el, niceStep, renderBars, esc };
 })();
 
 // ---------- Übersicht ----------
@@ -88,6 +87,7 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
 (() => {
   const $ = id => document.getElementById(id);
   const st = { unit: 'day', date: null, data: null, selected: null, view: VIEWS[location.hash] || 'uebersicht', live: null, clockSkew: 0 };
+  const METER = { z1: 'Zähler 1', z2: 'Zähler 2' };
   const big = kwh => { const e = HW.energy(kwh); return e.u ? `${e.v}<small>${e.u}</small>` : e.v; };
   let loadSeq = 0;
 
@@ -119,16 +119,17 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
     document.querySelector('[data-nav=today]').hidden = d.running;
     $('period-label').querySelector('.long').textContent = d.label;
     $('period-label').querySelector('.short').textContent = d.label_short;
-    const t = d.totals;
+    const t = d.totals, single = d.zaehler.length === 1;
+    document.body.dataset.zaehler = single ? d.zaehler[0] : 'beide'; // blendet aus, was zum abgeschalteten Zähler gehört
     $('t-ein').innerHTML = big(t.einspeisung);
     $('t-voll').innerHTML = big(t.voll);
     $('t-ueber').innerHTML = big(t.ueber);
     $('t-bezug').innerHTML = big(t.bezug);
-    $('t-bezugsub').textContent = t.bezug_z2 > 0.05 ? `Zähler 1 + ${HW.energyStr(t.bezug_z2)} Standby Z2` : 'Zähler 1 + 2';
+    $('t-bezugsub').textContent = single ? METER[d.zaehler[0]] : t.bezug_z2 > 0.05 ? `Zähler 1 + ${HW.energyStr(t.bezug_z2)} Standby Z2` : 'Zähler 1 + 2';
     $('t-base').innerHTML = d.base_load_kw != null ? `${HW.num(d.base_load_kw, 1)}<small>kW</small>` : '–';
     const tot = t.einspeisung || 0;
     $('t-split').innerHTML = tot ? `<div style="flex:${(t.voll || 0) / tot};background:var(--c-voll)"></div><div style="flex:${(t.ueber || 0) / tot};background:var(--c-ueber)"></div>` : '';
-    $('t-splitlbl').textContent = tot ? `${HW.num((t.voll || 0) / tot * 100)} % Volleinspeisung · ${HW.num((t.ueber || 0) / tot * 100)} % Überschuss` : 'Keine Daten in diesem Zeitraum';
+    $('t-splitlbl').textContent = tot && single ? '' : tot ? `${HW.num((t.voll || 0) / tot * 100)} % Volleinspeisung · ${HW.num((t.ueber || 0) / tot * 100)} % Überschuss` : 'Keine Daten in diesem Zeitraum';
     const badge = $('t-pct');
     badge.textContent = d.compare.text;
     badge.className = 'badge' + (d.compare.pct == null ? ' none' : d.compare.pct < 0 ? ' down' : '');
@@ -149,25 +150,69 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
       ? `<h3>${b.label}</h3>` + [
           ['voll', 'Volleinspeisung', b.voll, ''],
           ['ueber', 'Überschuss eingespeist', b.ueber, ''],
-          ['bezug', 'Aus dem Netz bezogen', b.bezug, b.bezug_z2 > 0.05 ? `davon ${HW.energyStr(b.bezug_z2)} Standby Volleinspeisung` : ''],
-        ].map(([c, l, v, s]) => `<div class="drow"><span class="sw ${c}"></span>${l}${s ? ` <span class="s">(${s})</span>` : ''}<span class="v">${HW.energyStr(v)}</span></div>`).join('')
+          ['bezug', 'Aus dem Netz bezogen', b.bezug, d.zaehler.length > 1 && b.bezug_z2 > 0.05 ? `davon ${HW.energyStr(b.bezug_z2)} Standby Volleinspeisung` : ''],
+        ].filter(([c]) => c === 'bezug' || d.zaehler.includes(c === 'voll' ? 'z2' : 'z1')).map(([c, l, v, s]) => `<div class="drow"><span class="sw ${c}"></span>${l}${s ? ` <span class="s">(${s})</span>` : ''}<span class="v">${HW.energyStr(v)}</span></div>`).join('')
         + (b.estimated ? '<div class="gapnote">≈ enthält eine Schätzung: Der Lesekopf hatte in diesem Zeitraum keine Verbindung, die Werte sind gleichmäßig verteilt. Die Summe stimmt.</div>' : '')
       : '<span class="hint">Auf einen Balken tippen, um die genauen Werte zu sehen. ≈ markiert Zeiträume mit geschätzten Werten.</span>';
   }
 
-  // ---------- Live ----------
+  // ---------- Live: Energiefluss je Zähler, Punkte laufen in Stromrichtung und umso schneller, je mehr fließt ----------
+  const ICON = {
+    z1: '<path d="M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-5.5h4V20"/>',
+    z2: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
+    netz: '<path d="M8 21 11 3h2l3 18M5 8h14M6.5 12.5h11M9.2 14l5.8 4.5M14.8 14 9 18.5"/>',
+  };
+  const PLACE = { z1: 'Hof', z2: 'Volleinspeisung' };
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const kwStr = kw => HW.num(kw, kw < 10 ? 2 : kw < 100 ? 1 : 0);
+  const node = (icon, label, cls) => `<div class="fl-node ${cls}"><span><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg></span>${label}</div>`;
+
+  function renderFlow(meters) {
+    const box = $('flow'), key = meters.map(m => m.zaehler).join();
+    if (box.dataset.key !== key) { // nur bei anderer Zählerauswahl neu aufbauen, sonst würde die Animation springen
+      if (meters.every(m => m.kw == null)) { box.hidden = true; return; } // Zähler ohne PIN gibt keine Leistung aus
+      box.dataset.key = key;
+      box.innerHTML = meters.map(({ zaehler: z }) => `<div class="fl-row" data-flow="${z}">${node(z, PLACE[z], 'fl-home')}
+        <div class="fl-mid"><div class="fl-val"><b>–</b><small>kW</small></div>
+          <svg class="fl-track" aria-hidden="true"><line x1="6" x2="100%" y1="8" y2="8"/><line class="fl-dots" x1="6" x2="100%" y1="8" y2="8"/></svg>
+          <div class="fl-what"></div></div>${node('netz', 'Netz', 'fl-grid')}</div>`).join('');
+    }
+    box.hidden = false;
+    for (const m of meters) {
+      const row = box.querySelector(`[data-flow=${m.zaehler}]`), kw = Math.abs(m.kw ?? 0);
+      const dir = m.kw == null || kw < 0.005 ? 'off' : m.kw > 0 ? 'in' : 'out';
+      row.dataset.dir = dir;
+      row.querySelector('.fl-what').textContent = m.kw == null ? 'keine aktuellen Werte' : dir === 'off' ? 'gerade fließt kein Strom'
+        : dir === 'out' ? 'Einspeisung ins Netz' : m.zaehler === 'z1' ? 'Verbrauch aus dem Netz' : 'Standby aus dem Netz';
+      for (const a of row.querySelector('.fl-dots').getAnimations()) a.playbackRate = 0.4 + 1.1 * Math.min(2, Math.log10(1 + kw));
+      countTo(row.querySelector('.fl-val b'), m.kw == null ? null : kw);
+    }
+  }
+  function countTo(b, to) { // Zahl zum neuen Wert hochzählen lassen
+    const from = b._kw, run = (b._run = (b._run || 0) + 1);
+    b._kw = to;
+    if (to == null) { b.textContent = '–'; return; }
+    if (from == null || from === to || calm.matches || document.hidden) { b.textContent = kwStr(to); return; }
+    const t0 = performance.now();
+    requestAnimationFrame(function step(t) {
+      if (b._run !== run) return;
+      const p = Math.min(1, Math.max(0, (t - t0) / 900));
+      b.textContent = kwStr(from + (to - from) * (1 - (1 - p) ** 3));
+      if (p < 1) requestAnimationFrame(step);
+    });
+  }
+
   async function loadLive() {
     try {
       const l = await HW.api('api/live');
       st.live = l;
       st.clockSkew = Date.now() / 1000 - l.now;
-      $('live').hidden = !l.power;
-      if (l.power) { $('live-ein').textContent = HW.power(l.power.einspeisung_kw); $('live-bez').textContent = HW.power(l.power.bezug_kw); }
+      renderFlow(l.meters);
       const factors = [...new Set(l.meters.map(m => m.faktor))];
       $('factor-note').textContent = factors.length === 1 ? `mit Faktor ×${HW.num(factors[0])} umgerechnet` : 'mit Wandlerfaktor umgerechnet';
       const rows = [];
       for (const m of l.meters) {
-        const name = m.zaehler === 'z1' ? 'Zähler 1' : 'Zähler 2';
+        const name = METER[m.zaehler];
         const parts = m.zaehler === 'z1' ? [['bezug_kwh', 'Bezug aus dem Netz'], ['einspeisung_kwh', 'Überschuss eingespeist']] : [['einspeisung_kwh', 'Volleinspeisung'], ['bezug_kwh', 'Bezug (Standby)']];
         for (const [k, what] of parts) {
           if (m[k] == null) continue;
@@ -176,13 +221,13 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
       }
       $('meters').innerHTML = rows.join('') || '<tr><td>Noch keine Zählerstände empfangen.</td></tr>';
       if (l.stale.length) {
-        const names = l.stale.map(z => (z === 'z1' ? 'Zähler 1' : 'Zähler 2')).join(' und ');
+        const names = l.stale.map(z => METER[z]).join(' und ');
         const since = l.meters.filter(m => l.stale.includes(m.zaehler) && m.last_seen).map(m => m.last_seen);
         showBanner('live', `${names} ${l.stale.length > 1 ? 'senden' : 'sendet'} gerade keine Daten${since.length ? ` (zuletzt ${HW.timeStr(Math.min(...since))} Uhr)` : ''}. Lesekopf und WLAN prüfen.`);
       } else hideBanner('live');
       renderAlerts(l.alerts);
       if (l.rejected && l.rejected.length) {
-        const names = l.rejected.map(z => (z === 'z1' ? 'Zähler 1' : 'Zähler 2')).join(' und ');
+        const names = l.rejected.map(z => METER[z]).join(' und ');
         showBanner('rejected', `Die neuen Werte von ${names} passen nicht zum bisherigen Zählerstand und werden nicht mitgezählt. Wurde der Zähler getauscht? Dann den Tausch unter „Einstellungen“ eintragen (Anleitung: ZAEHLERWECHSEL.md).`);
       } else hideBanner('rejected');
       tickAgo();
@@ -233,7 +278,7 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
     history.replaceState(null, '', v === 'uebersicht' ? location.pathname : `#${v}`);
     if (v === 'akku') window.HWAkku.show(document.getElementById('akku'));
     else if (v === 'einstellungen') window.HWSettings.show(document.getElementById('einstellungen'));
-    else renderChart();
+    else { renderChart(); if (st.live) renderFlow(st.live.meters); } // ausgeblendet verliert die Animation ihr Tempo
     return true;
   }
   window.addEventListener('hashchange', () => { const v = VIEWS[location.hash] || 'uebersicht'; if (v !== st.view) setView(v); });
@@ -332,6 +377,9 @@ const VIEWS = { '#akku': 'akku', '#einstellungen': 'einstellungen' };
 
   // nicht in der Seitenleiste von Home Assistant: dort liegt die App unter einer wechselnden Adresse (deshalb auch api/… ohne / am Anfang)
   if ('serviceWorker' in navigator && window.isSecureContext && location.pathname === '/') navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+  // nach dem Speichern der Einstellungen (Zähler in Betrieb, Tausch …) sofort neu laden
+  window.addEventListener('hofwatt-gespeichert', () => { calCache.clear(); st.selected = null; load(true); loadLive(); });
 
   // erst starten, wenn auch akku.js geladen ist
   document.addEventListener('DOMContentLoaded', () => { setView(st.view); load(); loadLive(); });
