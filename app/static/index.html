@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f5f4ef">
+<meta name="theme-color" content="#f5f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151513" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Einspeisung, Netzbezug und Akku-Rechner für den Hof">
 <title>Hofwatt</title>
 <link rel="manifest" href="manifest.json">
@@ -82,7 +83,7 @@
   </div>
   <div class="cal-wd"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div>
   <div class="cal-grid" id="cal-grid"></div>
-  <div class="cal-foot"><span>Zahl = eingespeiste kWh · je dunkler, desto mehr</span><button data-cal="today">Heute</button></div>
+  <div class="cal-foot"><span>Zahl = eingespeiste kWh · je kräftiger, desto mehr</span><button data-cal="today">Heute</button></div>
 </dialog>
 <nav class="bottombar" aria-label="Ansicht">
   <button data-view="uebersicht"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Übersicht</span></button>

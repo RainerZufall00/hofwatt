@@ -208,6 +208,8 @@ Die App ist eine Web-App (PWA) und wird wie eine normale App auf den Startbildsc
 - **Android:** In Chrome öffnen → Menü ⋮ → **„Zum Startbildschirm hinzufügen“**. Ohne HTTPS ist das ein Lesezeichen, das im Browser aufgeht (siehe „HTTPS nachrüsten“ unten).
 - **Unterwegs:** über das vorhandene VPN ins Hofnetz, dann dieselbe Adresse.
 
+Hell oder dunkel richtet sich nach der Einstellung des Geräts.
+
 Bedienung: Zeitraum oben wählen, mit ◀ ▶ oder Wischen blättern, aufs Datum tippen für den Kalender, „Heute“ springt zurück. Auf einen Balken tippen zeigt die genauen Werte.
 
 ---
