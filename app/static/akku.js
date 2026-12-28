@@ -320,7 +320,7 @@ window.HWAkku = (() => {
     if (data && Date.now() - loadedAt < 10 * 60 * 1000) { update(root); return; }
     if (!mounted) root.innerHTML = '<p class="ak-intro">Lade Messdaten und rechne …</p>';
     try {
-      const d = await HW.api('/api/akku');
+      const d = await HW.api('api/akku');
       if (!d.available || !d.bezug.length) { root.innerHTML = '<div class="ak-head"><h2 class="ak-title">Lohnt sich ein Akku?</h2><p class="ak-intro">Es liegen noch keine Messdaten vor. Sobald die Zähler senden, rechnet diese Seite mit.</p></div>'; return; }
       data = d; loadedAt = Date.now(); cache.clear();
       // Vorgaben aus den Einstellungen nur übernehmen, wenn sie neu sind – sonst bleiben die eigenen Reglerstellungen

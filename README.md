@@ -15,12 +15,28 @@ Hichi-Lesekopf Z2 ─┘                                                  └─
 | `app/` | Web-App (Python/FastAPI + HTML/JS), Tests |
 | `telegraf/`, `mosquitto/` | Konfiguration der Datenkette (landet im jeweiligen Image) |
 | `synology/docker-compose.yml` | Projekt-Datei zum Einfügen in den Synology Container Manager |
+| `homeassistant/`, `repository.yaml` | Hofwatt als Add-on für Home Assistant |
 | `tasmota/` | Scripts und Anleitung für die Leseköpfe |
 | `ZAEHLERWECHSEL.md` | Anleitung: Faktor ändern, Zähler- oder Wandlertausch |
 | `TEST-CHECKLISTE.md` | Was bei der ersten Inbetriebnahme zu prüfen ist |
 | `backup/` | Backup-Dienst |
 | `simulator/` | Testdaten für die Entwicklung |
 | `docs/mockups/` | Designentwürfe aus der Konzeptphase (Archiv, wird nicht mehr gepflegt) |
+
+**Zwei Wege zur Installation:** auf der [Synology](#einrichtung-auf-der-synology) mit eigenem MQTT-Broker oder als [Add-on in Home Assistant](#einrichtung-in-home-assistant) mit dem Broker, der dort schon läuft. Beide haben dieselben Funktionen, man braucht nur einen.
+
+---
+
+## Einrichtung in Home Assistant
+
+Braucht Home Assistant OS (oder Supervised) auf einem 64-Bit-Gerät, z. B. Raspberry Pi 4/5, Home Assistant Green oder einem Mini-PC. Home Assistant als reiner Docker-Container kennt keine Add-ons, dann den Weg über Docker Compose nehmen. Das Add-on ist neu und noch als experimentell gekennzeichnet.
+
+1. **Einstellungen → Add-ons → Add-on-Store** (in neueren Versionen **Apps → App-Store**) → ⋮ → **Repositories** → `https://github.com/RainerZufall00/hofwatt` hinzufügen.
+2. **Hofwatt** installieren und nach der Anleitung im Reiter **Dokumentation** einrichten ([homeassistant/DOCS.md](homeassistant/DOCS.md), auch für den Umzug von der Synology).
+
+Hängt am Mosquitto von Home Assistant schon ein anderer Stromzähler, stört das nicht: Hofwatt liest nur die Topics `tele/hofwatt_z1/SENSOR` und `tele/hofwatt_z2/SENSOR` mit.
+
+Updates bietet Home Assistant von selbst an.
 
 ---
 
@@ -40,7 +56,7 @@ Hofwatt besteht aus fünf Docker-Containern, die als **Projekt im Container Mana
 | `app` | die Hofwatt-App | `ghcr.io/rainerzufall00/hofwatt-app` | `8080` |
 | `backup` | nächtliches Backup | `ghcr.io/rainerzufall00/hofwatt-backup` | – |
 
-Die vier `hofwatt-*`-Images baut GitHub bei jeder Änderung selbst (`.github/workflows/images.yml`, vorher laufen die Tests), mit der Konfiguration schon darin. Deshalb braucht das Projekt auf der NAS nur eine einzige Datei: [`synology/docker-compose.yml`](synology/docker-compose.yml).
+Die vier `hofwatt-*`-Images (und das Add-on `hofwatt-homeassistant`) baut GitHub bei jeder Änderung selbst (`.github/workflows/images.yml`, vorher laufen die Tests), mit der Konfiguration schon darin. Deshalb braucht das Projekt auf der NAS nur eine einzige Datei: [`synology/docker-compose.yml`](synology/docker-compose.yml).
 
 Alles liegt im Projektordner `/volume1/docker/hofwatt`:
 
@@ -345,5 +361,7 @@ Tests:
 ```bash
 docker run --rm -v "$PWD":/hofwatt -w /hofwatt/app python:3.12-slim sh -c "pip install -q -r requirements.txt pytest pyyaml && python -m pytest -q tests"
 ```
+
+**Home-Assistant-Add-on:** `homeassistant/` packt dieselbe App, Datenbank, Telegraf-Konfiguration und dasselbe Backup in ein Image. Home Assistant bietet eine Änderung erst an, wenn in `homeassistant/config.yaml` die `version` erhöht wurde; also bei jeder Änderung, die dort ankommen soll, mit hochzählen. Beim ersten Mal muss das Paket `hofwatt-homeassistant` auf GitHub einmalig auf **Public** gestellt werden (Packages → Package settings → Change visibility), sonst schlägt die Installation fehl.
 
 App-Icons neu erzeugen: `python3 scripts/make_icons.py`

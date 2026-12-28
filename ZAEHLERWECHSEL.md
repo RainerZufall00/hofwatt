@@ -24,6 +24,7 @@ Es gibt zwei Stellen:
 - **Der Tausch** wird in der App eingetragen: ganz unten auf **Einstellungen** tippen, PIN eingeben (`HOFWATT_EINSTELLUNGEN_PIN` in der Projekt-Konfiguration), **Bearbeiten**, Abschnitt **„Zähler- und Wandlertausch“** → **+ Tausch eintragen** → **Speichern**. Das wirkt sofort, ohne Neustart.
 - **Der aktuelle Wandlerfaktor** steht in der Projekt-Konfiguration auf der NAS, weil auch Telegraf ihn braucht. Ändern: **Container Manager → Projekt → hofwatt → Stoppen → Registerkarte „YAML-Konfiguration“ → Bearbeiten**, den Wert **bei telegraf und bei app** ändern (z. B. `HOFWATT_FAKTOR_Z2: "40"`, steht zweimal), **Speichern**, Projekt neu **erstellen** bzw. starten.
   (Bei der Installation per SSH: Wert in der `.env` ändern, dann `./deploy.sh`.)
+  **In Home Assistant** stehen Faktor und PIN stattdessen einmal unter **Add-on Hofwatt → Konfiguration**. Danach das Add-on neu starten. Das gilt überall, wo unten „Projekt-Konfiguration“ steht.
 
 Die App zeigt unter **Einstellungen → Technik** an, welcher Faktor gerade gilt.
 

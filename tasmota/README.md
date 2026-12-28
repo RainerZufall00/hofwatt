@@ -11,6 +11,7 @@ In der Tasmota-Weboberfläche des Kopfs:
   - Host: IP der Synology
   - Port: 1883 (bzw. die linke Zahl bei `mosquitto` → `ports:`, falls geändert)
   - Benutzer / Passwort: `MQTT_USER` / `MQTT_PASSWORD` aus der Projekt-Konfiguration (bei mosquitto)
+  - Mit dem Home-Assistant-Add-on stattdessen: Host = IP von Home Assistant, Benutzer / Passwort = ein Benutzer von Home Assistant (siehe [homeassistant/DOCS.md](../homeassistant/DOCS.md))
   - Topic: `hofwatt_z1` (Zähler 1) bzw. `hofwatt_z2` (Zähler 2)
   - Full Topic: `%prefix%/%topic%/` (Standard lassen)
 - **Konsole**:

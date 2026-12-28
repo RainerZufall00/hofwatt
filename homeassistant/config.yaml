@@ -1,0 +1,45 @@
+# Hofwatt als Add-on für Home Assistant (zusätzlich zur Installation per Docker Compose, siehe README).
+# Neue Fassung anbieten: `version` erhöhen. GitHub legt das Image beim Push auf main unter genau diesem Tag ab,
+# Home Assistant bietet das Update dann an. Ohne neue Version bekommt niemand die Änderung.
+name: Hofwatt
+version: "0.1.0"
+slug: hofwatt
+description: Stromzähler am Hof - Bezug, Überschuss und Volleinspeisung, mit Akku-Rechner
+url: https://github.com/RainerZufall00/hofwatt
+image: ghcr.io/rainerzufall00/hofwatt-homeassistant
+arch:
+  - amd64
+  - aarch64
+stage: experimental
+startup: application
+services:
+  - mqtt:need  # Zugang zum Mosquitto-Add-on kommt vom Supervisor
+ingress: true
+ingress_port: 8080
+panel_icon: mdi:transmission-tower
+panel_admin: false  # alle im Haushalt dürfen ansehen, Ändern schützt die PIN
+watchdog: http://[HOST]:[PORT:8080]/healthz
+timeout: 60  # die Datenbank schreibt beim Beenden noch auf die Platte
+backup: cold  # Datenbank für das HA-Backup kurz anhalten, sonst wäre die Kopie nicht konsistent
+ports:
+  8080/tcp: null
+  8428/tcp: null
+map:
+  - type: addon_config  # /config: einstellungen.json (neuer Name „app_config“, den kennen ältere Fassungen noch nicht)
+    read_only: false
+  - type: share  # /share/hofwatt: nächtlicher Export (backup.sh)
+    read_only: false
+options:
+  faktor_z1: 50
+  faktor_z2: 50
+  leistung_invertiert_z1: false
+  leistung_invertiert_z2: false
+  max_kw: 200
+  einstellungen_pin: ""
+schema:
+  faktor_z1: float(0.001,)
+  faktor_z2: float(0.001,)
+  leistung_invertiert_z1: bool
+  leistung_invertiert_z2: bool
+  max_kw: float(1,)
+  einstellungen_pin: str  # nicht "password": kurze PINs meldet Home Assistant sonst als unsicheres Passwort
