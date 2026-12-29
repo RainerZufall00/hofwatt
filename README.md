@@ -208,6 +208,8 @@ Die App ist eine Web-App (PWA) und wird wie eine normale App auf den Startbildsc
 - **Android:** In Chrome öffnen → Menü ⋮ → **„Zum Startbildschirm hinzufügen“**. Ohne HTTPS ist das ein Lesezeichen, das im Browser aufgeht (siehe „HTTPS nachrüsten“ unten).
 - **Unterwegs:** über das vorhandene VPN ins Hofnetz, dann dieselbe Adresse.
 
+Hell oder dunkel richtet sich nach der Einstellung des Geräts.
+
 Bedienung: Zeitraum oben wählen, mit ◀ ▶ oder Wischen blättern, aufs Datum tippen für den Kalender, „Heute“ springt zurück. Auf einen Balken tippen zeigt die genauen Werte.
 
 ---
@@ -363,6 +365,6 @@ Tests:
 docker run --rm -v "$PWD":/hofwatt -w /hofwatt/app python:3.12-slim sh -c "pip install -q -r requirements.txt pytest pyyaml && python -m pytest -q tests"
 ```
 
-**Home-Assistant-Add-on:** `homeassistant/` packt dieselbe App, Datenbank, Telegraf-Konfiguration und dasselbe Backup in ein Image. Home Assistant bietet eine Änderung erst an, wenn in `homeassistant/config.yaml` die `version` erhöht wurde; also bei jeder Änderung, die dort ankommen soll, mit hochzählen. Beim ersten Mal muss das Paket `hofwatt-homeassistant` auf GitHub einmalig auf **Public** gestellt werden (Packages → Package settings → Change visibility), sonst schlägt die Installation fehl.
+**Home-Assistant-Add-on:** `homeassistant/` packt dieselbe App, Datenbank, Telegraf-Konfiguration und dasselbe Backup in ein Image. Home Assistant bietet eine Änderung erst an, wenn in `homeassistant/config.yaml` die `version` erhöht wurde; also bei jeder Änderung, die dort ankommen soll, mit hochzählen und in `homeassistant/CHANGELOG.md` beschreiben (Home Assistant zeigt das beim Update an). Das Release auf GitHub bekommt dieselbe Nummer. Beim ersten Mal muss das Paket `hofwatt-homeassistant` auf GitHub einmalig auf **Public** gestellt werden (Packages → Package settings → Change visibility), sonst schlägt die Installation fehl.
 
 App-Icons neu erzeugen: `python3 scripts/make_icons.py`

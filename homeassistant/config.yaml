@@ -2,7 +2,7 @@
 # Neue Fassung anbieten: `version` erhöhen. GitHub legt das Image beim Push auf main unter genau diesem Tag ab,
 # Home Assistant bietet das Update dann an. Ohne neue Version bekommt niemand die Änderung.
 name: Hofwatt
-version: "0.2.0"
+version: "0.10.0"
 slug: hofwatt
 description: Stromzähler am Hof - Bezug, Überschuss und Volleinspeisung, mit Akku-Rechner
 url: https://github.com/RainerZufall00/hofwatt
