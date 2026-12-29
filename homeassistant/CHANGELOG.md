@@ -1,15 +1,15 @@
-# Änderungen
+# Changelog
 
 ## 0.10.0
 
-- **Dark Mode:** Hofwatt wird dunkel, wenn das Gerät auf dunkel steht.
-- Das Add-on trägt jetzt dieselbe Versionsnummer wie die Releases auf GitHub, daher der Sprung von 0.2.0.
+- **Dark mode:** Hofwatt turns dark when your device is set to dark.
+- The add-on now uses the same version number as the releases on GitHub, hence the jump from 0.2.0.
 
 ## 0.2.0
 
-- **Stromfluss mit Animation:** Oben in der Übersicht steht, wie viel Strom gerade fließt und in welche Richtung.
-- **Zähler abschalten:** Wer nur einen Zähler nutzt, wählt ihn in Hofwatt unter „Einstellungen → Zähler in Betrieb“ aus.
+- **Animated power flow:** the top of the overview shows how much power is flowing right now, and in which direction.
+- **Switch off a meter:** if you only use one meter, select it in Hofwatt under "Einstellungen → Zähler in Betrieb" (settings, active meters).
 
 ## 0.1.0
 
-- Erste Version als Add-on. Nutzt den Mosquitto-Broker von Home Assistant.
+- First version as an add-on. Uses the Mosquitto broker of Home Assistant.
