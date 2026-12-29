@@ -32,6 +32,11 @@ def test_every_option_is_described():
     assert CONFIG["ports"].keys() == texts["network"].keys()
 
 
+def test_changelog_describes_this_version():
+    newest = re.search(r"^## (.+)$", (HA / "CHANGELOG.md").read_text(), re.M).group(1)
+    assert newest == CONFIG["version"]
+
+
 def test_ports_are_closed_by_default():
     """Beide Ports gehen ohne Anmeldung, über Home Assistant (Ingress) ist die App auch so erreichbar."""
     assert set(CONFIG["ports"].values()) == {None}
